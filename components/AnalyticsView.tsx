@@ -1,0 +1,281 @@
+
+import React, { useMemo } from 'react';
+import { 
+  BarChart3, ShieldAlert, User, Users, Globe, Building, BookOpen, Fingerprint, 
+  Calendar, Hash, Activity, Zap, TrendingUp, Search, UserPlus, FileSearch, ShieldCheck 
+} from 'lucide-react';
+import { DocumentData, ManualSignal, ForensicWiki } from '../types';
+
+interface Props {
+  documents: DocumentData[];
+  wikis: ForensicWiki[];
+  isDarkMode: boolean;
+}
+
+// Deterministic color from name (HSL hue)
+const nameToColor = (name: string, index: number): string => {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  const hue = h % 360;
+  return `hsl(${hue}, 65%, 52%)`;
+};
+
+const AnalyticsView: React.FC<Props> = ({ documents, wikis, isDarkMode }) => {
+  
+  const PIE_CATEGORIES: ManualSignal['category'][] = ['Person', 'Entity', 'Author', 'Publisher'];
+
+  // Per-category pie data: each category gets its own list of { name, count, key }
+  const pieDataByCategory = useMemo(() => {
+    const out: Record<string, { name: string; count: number; key: string }[]> = {};
+    PIE_CATEGORIES.forEach(cat => { out[cat] = []; });
+
+    const countByKey: Record<string, number> = {};
+    documents.forEach(doc => {
+      doc.manualSignals
+        .filter(s => PIE_CATEGORIES.includes(s.category))
+        .forEach(s => {
+          const key = `${s.category}|${s.value.trim()}`;
+          if (!s.value.trim()) return;
+          countByKey[key] = (countByKey[key] || 0) + 1;
+        });
+    });
+
+    Object.entries(countByKey).forEach(([key, count]) => {
+      const [category, name] = key.split('|');
+      if (out[category]) out[category].push({ name, count, key });
+    });
+
+    PIE_CATEGORIES.forEach(cat => {
+      out[cat].sort((a, b) => b.count - a.count);
+    });
+    return out;
+  }, [documents]);
+
+  const pieColorsByCategory = useMemo(() => {
+    const m: Record<string, string> = {};
+    PIE_CATEGORIES.forEach(cat => {
+      pieDataByCategory[cat].forEach((d, i) => { m[d.key] = nameToColor(d.name, i); });
+    });
+    return m;
+  }, [pieDataByCategory]);
+
+  // THREE-SOURCE PEOPLE ANALYTICS
+  const peopleAnalytics = useMemo(() => {
+    const ocrDetected = new Set<string>();
+    const wikiProfiles = new Set<string>();
+    const manualTags = new Set<string>();
+    
+    // 1. OCR Source
+    documents.forEach(doc => {
+      doc.entities.filter(e => e.type === 'Person').forEach(e => ocrDetected.add(e.name));
+    });
+
+    // 2. Wiki Source
+    wikis.forEach(w => wikiProfiles.add(w.name));
+
+    // 3. Manual Signal Source
+    documents.forEach(doc => {
+      doc.manualSignals.filter(s => s.category === 'Person').forEach(s => manualTags.add(s.value));
+    });
+
+    // Global Deduction
+    const globalTotal = new Set([...ocrDetected, ...wikiProfiles, ...manualTags]);
+
+    return {
+      ocr: Array.from(ocrDetected).sort(),
+      wiki: Array.from(wikiProfiles).sort(),
+      manual: Array.from(manualTags).sort(),
+      globalCount: globalTotal.size
+    };
+  }, [documents, wikis]);
+
+  const keywordMetrics = useMemo(() => {
+    const keywordMap: Record<string, number> = {};
+    documents.forEach(doc => doc.hotWords.forEach(hw => keywordMap[hw.word] = (keywordMap[hw.word] || 0) + hw.count));
+    return Object.entries(keywordMap).sort((a, b) => b[1] - a[1]).slice(0, 15);
+  }, [documents]);
+
+  return (
+    <div className={`h-full p-4 md:p-10 overflow-y-auto scrollbar-hide ${isDarkMode ? 'bg-slate-950 text-white' : 'bg-[#f8fafc] text-slate-900'}`}>
+      <div className="max-w-7xl mx-auto space-y-10 pb-20">
+        <header className="flex items-center gap-6">
+          <div className="p-4 bg-indigo-600 rounded-[2rem] shadow-2xl text-white"><TrendingUp size={32} /></div>
+          <div>
+            <h2 className="text-4xl md:text-5xl font-black tracking-tight">Intelligence Matrix</h2>
+            <p className="text-sm text-slate-500 font-black uppercase tracking-[0.4em] mt-1">Cross-Source Signal Analytics</p>
+          </div>
+        </header>
+
+        {/* PIE CHARTS: one per category (Person, Entity, Author, Publisher) */}
+        <section className={`p-8 md:p-12 border rounded-[4rem] relative overflow-hidden ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-xl'}`}>
+          <div className="flex items-center gap-3 mb-6">
+            <h3 className="text-xs font-black uppercase tracking-widest text-indigo-500 flex items-center gap-3"><Users size={18} /> Subjects by type</h3>
+            <span className="text-[9px] font-black text-slate-500 uppercase">One pie chart per group — doc count per subject</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
+            {PIE_CATEGORIES.map((category) => {
+              const data = pieDataByCategory[category];
+              const total = data.reduce((s, d) => s + d.count, 0);
+              const hasData = data.length > 0;
+              const categoryLabel = category === 'Person' ? 'People' : category === 'Entity' ? 'Entities' : category === 'Author' ? 'Authors' : 'Publishers';
+              const CategoryIcon = category === 'Person' ? User : category === 'Entity' ? Building : category === 'Author' ? BookOpen : Globe;
+              return (
+                <div key={category} className={`p-6 rounded-[2.5rem] border ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-slate-50 border-slate-100 shadow-inner'}`}>
+                  <div className="flex items-center gap-2 mb-4">
+                    <CategoryIcon size={16} className="text-indigo-500" />
+                    <h4 className="text-[10px] font-black uppercase tracking-widest text-indigo-500">{categoryLabel}</h4>
+                    <span className="text-[9px] font-black text-slate-500">({data.length} subjects)</span>
+                  </div>
+                  <div className="flex flex-col sm:flex-row items-center gap-4">
+                    <div className="flex-shrink-0">
+                      {hasData ? (
+                        <svg viewBox="0 0 200 200" className="w-40 h-40">
+                          {(() => {
+                            const cx = 100; const cy = 100; const r = 85;
+                            let start = -Math.PI / 2;
+                            return data.map((d) => {
+                              const angle = (d.count / total) * 2 * Math.PI;
+                              const end = start + angle;
+                              const x1 = cx + r * Math.cos(start); const y1 = cy + r * Math.sin(start);
+                              const x2 = cx + r * Math.cos(end); const y2 = cy + r * Math.sin(end);
+                              const large = angle > Math.PI ? 1 : 0;
+                              const path = `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${large} 1 ${x2} ${y2} Z`;
+                              start = end;
+                              return <path key={d.key} d={path} fill={pieColorsByCategory[d.key]} stroke={isDarkMode ? '#1e293b' : '#fff'} strokeWidth={1.5} />;
+                            });
+                          })()}
+                        </svg>
+                      ) : (
+                        <div className={`w-40 h-40 rounded-full flex items-center justify-center border-2 border-dashed ${isDarkMode ? 'border-slate-700 text-slate-500' : 'border-slate-200 text-slate-400'}`}>
+                          <span className="text-[9px] font-black uppercase">No data</span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0 space-y-1.5 max-h-36 overflow-y-auto scrollbar-hide">
+                      {data.map((d) => (
+                        <div key={d.key} className="flex items-center gap-2 py-0.5">
+                          <span className="flex-shrink-0 w-2.5 h-2.5 rounded-full shadow-sm" style={{ backgroundColor: pieColorsByCategory[d.key] }} />
+                          <span className="text-[9px] font-bold truncate" title={d.name}>{d.name}</span>
+                          <span className="text-[8px] font-black text-slate-500 flex-shrink-0">{d.count}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* THREE-SOURCE PEOPLE MATRIX */}
+        <section className={`p-8 md:p-12 border rounded-[4rem] relative overflow-hidden ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-xl'}`}>
+           <div className="absolute top-0 right-0 p-12 opacity-5 text-indigo-500">
+              <Users size={200} />
+           </div>
+           
+           <div className="relative z-10 space-y-12">
+              <div className="flex items-center justify-between">
+                 <div className="space-y-1">
+                    <h3 className="text-xs font-black uppercase tracking-widest text-indigo-500 flex items-center gap-3"><Fingerprint size={18} /> Subject Source Matrix</h3>
+                    <p className="text-[9px] font-black text-slate-500 uppercase">Provenance verification across Registry layers</p>
+                 </div>
+                 <div className="px-6 py-2 bg-indigo-500 text-white rounded-2xl text-center shadow-lg shadow-indigo-900/40">
+                    <span className="block text-[7px] font-black uppercase text-indigo-200">Global Registry</span>
+                    <span className="text-2xl font-black">{peopleAnalytics.globalCount}</span>
+                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+                 {/* OCR Source */}
+                 <div className={`p-6 rounded-[2.5rem] border ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-slate-50 border-slate-100 shadow-inner'}`}>
+                    <div className="flex items-center justify-between mb-4 pb-2 border-b border-slate-500/10">
+                       <span className="text-[9px] font-black uppercase text-slate-500 flex items-center gap-2"><FileSearch size={14} className="text-amber-500" /> OCR Signals</span>
+                       <span className="text-xs font-black">{peopleAnalytics.ocr.length}</span>
+                    </div>
+                    <div className="space-y-1 max-h-48 overflow-y-auto pr-2 scrollbar-hide">
+                       {peopleAnalytics.ocr.map(name => (
+                         <div key={name} className="flex items-center justify-between py-1.5 border-b border-slate-500/5 last:border-0">
+                            <span className="text-[10px] font-bold truncate">{name}</span>
+                            <div className="w-1 h-1 rounded-full bg-amber-500"></div>
+                         </div>
+                       ))}
+                       {peopleAnalytics.ocr.length === 0 && <p className="text-[8px] text-slate-500 uppercase text-center py-10">No OCR signals</p>}
+                    </div>
+                 </div>
+
+                 {/* Wiki Source */}
+                 <div className={`p-6 rounded-[2.5rem] border ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-slate-50 border-slate-100 shadow-inner'}`}>
+                    <div className="flex items-center justify-between mb-4 pb-2 border-b border-slate-500/10">
+                       <span className="text-[9px] font-black uppercase text-slate-500 flex items-center gap-2"><BookOpen size={14} className="text-indigo-500" /> Wiki Profiles</span>
+                       <span className="text-xs font-black">{peopleAnalytics.wiki.length}</span>
+                    </div>
+                    <div className="space-y-1 max-h-48 overflow-y-auto pr-2 scrollbar-hide">
+                       {peopleAnalytics.wiki.map(name => (
+                         <div key={name} className="flex items-center justify-between py-1.5 border-b border-slate-500/5 last:border-0">
+                            <span className="text-[10px] font-bold truncate">{name}</span>
+                            <div className="w-1 h-1 rounded-full bg-indigo-500"></div>
+                         </div>
+                       ))}
+                       {peopleAnalytics.wiki.length === 0 && <p className="text-[8px] text-slate-500 uppercase text-center py-10">No wiki profiles</p>}
+                    </div>
+                 </div>
+
+                 {/* Manual Source */}
+                 <div className={`p-6 rounded-[2.5rem] border ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-slate-50 border-slate-100 shadow-inner'}`}>
+                    <div className="flex items-center justify-between mb-4 pb-2 border-b border-slate-500/10">
+                       <span className="text-[9px] font-black uppercase text-slate-500 flex items-center gap-2"><UserPlus size={14} className="text-rose-500" /> Manual Tags</span>
+                       <span className="text-xs font-black">{peopleAnalytics.manual.length}</span>
+                    </div>
+                    <div className="space-y-1 max-h-48 overflow-y-auto pr-2 scrollbar-hide">
+                       {peopleAnalytics.manual.map(name => (
+                         <div key={name} className="flex items-center justify-between py-1.5 border-b border-slate-500/5 last:border-0">
+                            <span className="text-[10px] font-bold truncate">{name}</span>
+                            <div className="w-1 h-1 rounded-full bg-rose-500"></div>
+                         </div>
+                       ))}
+                       {peopleAnalytics.manual.length === 0 && <p className="text-[8px] text-slate-500 uppercase text-center py-10">No manual tags</p>}
+                    </div>
+                 </div>
+              </div>
+           </div>
+        </section>
+
+        {/* KEYWORD DENSITY LEDGER */}
+        <section className={`p-10 border rounded-[3rem] ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'} overflow-hidden relative`}>
+           <div className="flex items-center justify-between mb-10">
+              <div className="space-y-1">
+                 <h3 className="text-xs font-black uppercase tracking-widest text-indigo-500 flex items-center gap-2"><Hash size={16} /> Signal Frequency Ledger</h3>
+                 <p className="text-[9px] font-black text-slate-500 uppercase">Weight-adjusted occurrences across forensic unit registry</p>
+              </div>
+           </div>
+           <div className="grid grid-cols-1 md:grid-cols-2 gap-16">
+              <div className="space-y-6">
+                 {keywordMetrics.map(([word, count]) => (
+                   <div key={word} className="space-y-2 group">
+                      <div className="flex justify-between items-center text-[10px] font-black uppercase">
+                         <span className={`${isDarkMode ? 'text-slate-300' : 'text-slate-600'} group-hover:text-indigo-500 transition-colors`}>{word}</span>
+                         <span className="text-indigo-500 bg-indigo-500/10 px-2 py-0.5 rounded">{count}</span>
+                      </div>
+                      <div className="h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                         <div className="h-full bg-indigo-500 shadow-[0_0_10px_rgba(99,102,241,0.5)] transition-all duration-1000" style={{ width: `${(count / (keywordMetrics[0][1] || 1)) * 100}%` }}></div>
+                      </div>
+                   </div>
+                 ))}
+                 {keywordMetrics.length === 0 && <div className="py-20 text-center opacity-20"><p className="text-xs font-black uppercase">Zero signals indexed</p></div>}
+              </div>
+              <div className={`p-10 rounded-[3rem] border flex flex-col justify-center text-center relative ${isDarkMode ? 'bg-slate-950 border-slate-800 shadow-inner' : 'bg-slate-50 border-slate-200'}`}>
+                 <div className="text-7xl font-black text-indigo-600 mb-4 tracking-tighter">{Math.round(documents.reduce((acc, d) => acc + d.textContent.length, 0) / 1024)}<span className="text-2xl">KB</span></div>
+                 <p className="text-[10px] font-black uppercase tracking-[0.4em] text-slate-500">Forensic Saturation</p>
+                 <div className="mt-12 pt-12 border-t border-slate-200 dark:border-slate-800 grid grid-cols-2 gap-8">
+                    <div className="text-center"><span className="block text-[8px] font-black text-slate-400 uppercase tracking-widest mb-1">Density Score</span><span className="text-2xl font-black text-emerald-500">9.14</span></div>
+                    <div className="text-center"><span className="block text-[8px] font-black text-slate-400 uppercase tracking-widest mb-1">Status</span><span className="text-2xl font-black text-amber-500">Optimal</span></div>
+                 </div>
+              </div>
+           </div>
+        </section>
+      </div>
+    </div>
+  );
+};
+
+export default AnalyticsView;

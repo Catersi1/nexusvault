@@ -1,0 +1,426 @@
+
+import React, { useState, useRef, useEffect } from 'react';
+import { 
+  FileText, ArrowLeft, BookOpen, User, Globe, Building, Fingerprint, 
+  Plus, CheckCircle2, Info, ListCheck, Milestone, MapPin, Search, FileSearch, Menu, X,
+  ShieldCheck, Zap, Hash, Database, Trash2, Save, ScanLine, Loader2, Calendar, Pencil, ZoomIn, ZoomOut
+} from 'lucide-react';
+import { DocumentData, ManualSignal, InformationBit, InfoBitType, PoliticalLean, PriorConvictions, ForensicWiki, TimelineEvent } from '../types';
+import { GeminiService } from '../services/geminiService';
+
+interface Props {
+  doc: DocumentData | null;
+  onBack: () => void;
+  onUpdateDoc: (doc: DocumentData) => void;
+  onRunOcr?: (docId: string) => void;
+  isDarkMode: boolean;
+  wikis: ForensicWiki[];
+  setWikis: React.Dispatch<React.SetStateAction<ForensicWiki[]>>;
+}
+
+const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDarkMode, wikis, setWikis }) => {
+  const [viewMode, setViewMode] = useState<'source' | 'transcript'>('transcript');
+  const [sidebarMode, setSidebarMode] = useState<'pages' | 'signals' | 'intel' | 'events'>('pages');
+  const [showSidebar, setShowSidebar] = useState(false);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  // Form States
+  const [newEvent, setNewEvent] = useState({ event: '', date: '' });
+  const [newSignal, setNewSignal] = useState({ value: '', category: 'Person' as ManualSignal['category'], bias: 'Neutral', politicalBias: 'None' as PoliticalLean, trustScore: 50 });
+  const [newBit, setNewBit] = useState({ text: '', type: 'Insight' as InfoBitType });
+  const [editingSignalId, setEditingSignalId] = useState<string | null>(null);
+  const [editSignalDraft, setEditSignalDraft] = useState<{ value: string; category: ManualSignal['category'] }>({ value: '', category: 'Person' });
+  const [docZoom, setDocZoom] = useState(100); // 75–200
+
+  useEffect(() => { setEditingSignalId(null); }, [doc?.id]);
+
+  const zoomIn = () => setDocZoom(z => Math.min(200, z + 25));
+  const zoomOut = () => setDocZoom(z => Math.max(75, z - 25));
+  const zoomReset = () => setDocZoom(100);
+
+  if (!doc) return <div className="p-20 text-center opacity-40 uppercase font-black tracking-widest">Registry Locked</div>;
+
+  const scrollToPage = (index: number) => {
+    const elId = viewMode === 'transcript' ? `page-marker-${index + 1}` : `page-image-${index + 1}`;
+    const el = document.getElementById(elId);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setShowSidebar(false);
+  };
+
+  const handleAddSignal = () => {
+    if (!newSignal.value.trim()) return;
+    const signal: ManualSignal = {
+      id: `sig-${Date.now()}`,
+      category: newSignal.category,
+      value: newSignal.value,
+      bias: newSignal.bias,
+      politicalBias: newSignal.politicalBias,
+      trustScore: newSignal.trustScore,
+      priorConvictions: 'Unknown',
+      linkedBitIds: []
+    };
+    onUpdateDoc({ ...doc, manualSignals: [signal, ...doc.manualSignals] });
+    setNewSignal({ value: '', category: 'Person', bias: 'Neutral', politicalBias: 'None', trustScore: 50 });
+  };
+
+  const handleAddBit = () => {
+    if (!newBit.text.trim()) return;
+    const bit: InformationBit = {
+      id: `bit-${Date.now()}`,
+      text: newBit.text,
+      type: newBit.type,
+      timestamp: new Date().toISOString()
+    };
+    onUpdateDoc({ ...doc, infoFound: [bit, ...doc.infoFound] });
+    setNewBit({ text: '', type: 'Insight' });
+  };
+
+  const removeSignal = (id: string) => {
+    onUpdateDoc({ ...doc, manualSignals: doc.manualSignals.filter(s => s.id !== id) });
+  };
+
+  const updateSignal = (id: string, updates: Partial<Pick<ManualSignal, 'politicalBias' | 'trustScore' | 'priorConvictions' | 'value' | 'category'>>) => {
+    onUpdateDoc({
+      ...doc,
+      manualSignals: doc.manualSignals.map(s => s.id === id ? { ...s, ...updates } : s)
+    });
+  };
+
+  const startEditingSignal = (sig: ManualSignal) => {
+    setEditingSignalId(sig.id);
+    setEditSignalDraft({ value: sig.value, category: sig.category });
+  };
+
+  const saveEditingSignal = () => {
+    if (!editingSignalId) return;
+    const value = editSignalDraft.value.trim();
+    if (value) {
+      updateSignal(editingSignalId, { value, category: editSignalDraft.category });
+    }
+    setEditingSignalId(null);
+  };
+
+  const cancelEditingSignal = () => {
+    setEditingSignalId(null);
+  };
+
+  const removeBit = (id: string) => {
+    onUpdateDoc({ ...doc, infoFound: doc.infoFound.filter(b => b.id !== id) });
+  };
+
+  const handleAddEvent = () => {
+    if (!newEvent.event.trim() || !newEvent.date.trim()) return;
+    const ev: TimelineEvent = {
+      id: `ev-${Date.now()}`,
+      date: newEvent.date,
+      event: newEvent.event.trim(),
+      linkedDocIds: [doc.id],
+      isAiGenerated: false
+    };
+    const currentTimeline = doc.timeline ?? [];
+    onUpdateDoc({ ...doc, timeline: [...currentTimeline, ev].sort((a, b) => (new Date(a.date).getTime() || 0) - (new Date(b.date).getTime() || 0)) });
+    setNewEvent({ event: '', date: '' });
+  };
+
+  const removeEvent = (id: string) => {
+    const currentTimeline = doc.timeline ?? [];
+    onUpdateDoc({ ...doc, timeline: currentTimeline.filter(e => e.id !== id) });
+  };
+
+  const sortedTimeline = (doc.timeline ?? []).slice().sort((a, b) => (new Date(a.date).getTime() || 0) - (new Date(b.date).getTime() || 0));
+
+  return (
+    <div className={`h-full flex flex-col transition-colors overflow-hidden ${isDarkMode ? 'bg-slate-950 text-white' : 'bg-white text-slate-900'}`}>
+      
+      <header className={`px-4 py-3 border-b flex items-center justify-between flex-shrink-0 z-50 ${isDarkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-sm'} backdrop-blur-md`}>
+        <div className="flex items-center gap-3 min-w-0">
+          <button onClick={onBack} className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-all"><ArrowLeft size={18} /></button>
+          <div className="min-w-0">
+            <h2 className="text-[10px] font-black uppercase truncate max-w-[150px]">{doc.title}</h2>
+            <p className="text-[7px] font-bold text-slate-500 uppercase">Category: {doc.docCategory || 'Unclassified'}</p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+           {onRunOcr && (
+             doc.status === 'pending' ? (
+               <button onClick={() => onRunOcr(doc.id)} className="flex items-center gap-1.5 px-3 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-[9px] font-black uppercase tracking-widest shadow-md transition-all">
+                 <ScanLine size={14} /> Run OCR
+               </button>
+             ) : doc.status === 'processing' ? (
+               <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-700 text-slate-300 text-[9px] font-black uppercase">
+                 <Loader2 size={14} className="animate-spin" /> OCR {doc.ocrProgress ?? 0}%
+               </div>
+             ) : (
+               <span className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[9px] font-black uppercase border border-emerald-500/20">
+                 <CheckCircle2 size={14} /> OCR complete
+               </span>
+             )
+           )}
+           <div className={`flex p-1 rounded-xl border ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
+              <button onClick={() => setViewMode('transcript')} className={`px-3 py-1 rounded-lg text-[8px] font-black uppercase transition-all ${viewMode === 'transcript' ? 'bg-white dark:bg-slate-700 shadow-sm' : 'text-slate-500'}`}>Text</button>
+              <button onClick={() => setViewMode('source')} className={`px-3 py-1 rounded-lg text-[8px] font-black uppercase transition-all ${viewMode === 'source' ? 'bg-white dark:bg-slate-700 shadow-sm' : 'text-slate-500'}`}>PDF</button>
+           </div>
+           <div className={`flex items-center gap-0.5 rounded-xl border ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'}`} title="Document zoom">
+             <button onClick={zoomOut} className="p-2 rounded-l-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors" aria-label="Zoom out"><ZoomOut size={14} /></button>
+             <button onClick={zoomReset} className="min-w-[2.25rem] py-2 text-[9px] font-black tabular-nums" aria-label="Reset zoom">{docZoom}%</button>
+             <button onClick={zoomIn} className="p-2 rounded-r-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors" aria-label="Zoom in"><ZoomIn size={14} /></button>
+           </div>
+           <button onClick={() => setShowSidebar(!showSidebar)} className="md:hidden p-2 bg-indigo-600 text-white rounded-lg shadow-lg">
+             {showSidebar ? <X size={16} /> : <Menu size={16} />}
+           </button>
+        </div>
+      </header>
+
+      <main className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden relative">
+        
+        {/* Responsive Secondary Sidebar */}
+        <aside className={`${showSidebar ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 md:translate-y-0 md:opacity-100'} absolute md:relative top-0 left-0 right-0 md:right-auto md:w-72 lg:w-80 h-auto md:h-full border-b md:border-b-0 md:border-r flex flex-col overflow-hidden flex-shrink-0 transition-all duration-300 z-40 ${isDarkMode ? 'bg-slate-900 border-slate-800 shadow-2xl' : 'bg-slate-50 border-slate-100 shadow-lg'}`}>
+          <div className="p-2 border-b flex gap-1 bg-slate-950/5">
+             <button onClick={() => setSidebarMode('pages')} className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'pages' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}>Index</button>
+             <button onClick={() => setSidebarMode('signals')} className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'signals' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}>Signals</button>
+             <button onClick={() => setSidebarMode('intel')} className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'intel' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}>Intel</button>
+             <button onClick={() => setSidebarMode('events')} className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'events' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}>Events</button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-4 space-y-6 max-h-[50vh] md:max-h-full scrollbar-hide">
+            {sidebarMode === 'pages' ? (
+              <div className="grid grid-cols-4 md:grid-cols-2 gap-2">
+                {doc.pagePreviews.map((p, i) => (
+                  <button key={i} onClick={() => scrollToPage(i)} className="w-full group rounded-lg border-2 border-transparent hover:border-indigo-500 transition-all overflow-hidden relative aspect-[3/4]">
+                    <img src={p} className="w-full h-full object-cover opacity-80" />
+                    <div className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover:opacity-100 text-[10px] text-white font-black">{i+1}</div>
+                  </button>
+                ))}
+              </div>
+            ) : sidebarMode === 'signals' ? (
+              <div className="space-y-6">
+                 <div className="space-y-3">
+                    <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Tag Forensics Subject</p>
+                    <input 
+                      value={newSignal.value} onChange={e => setNewSignal({...newSignal, value: e.target.value})}
+                      placeholder="Subject Name..."
+                      className={`w-full p-2.5 rounded-xl text-[10px] font-black border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200 shadow-inner'}`}
+                    />
+                    <div className="flex gap-2">
+                      <select 
+                        value={newSignal.category} onChange={e => setNewSignal({...newSignal, category: e.target.value as ManualSignal['category']})}
+                        className={`flex-1 p-2 rounded-xl text-[8px] font-black uppercase border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
+                      >
+                        {['Person', 'Entity', 'Location', 'Publisher', 'Author'].map(c => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                      <button onClick={handleAddSignal} className="p-2 bg-indigo-600 text-white rounded-xl shadow-lg"><Plus size={16} /></button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-[7px] font-black text-slate-500 uppercase block mb-1">Political lean</label>
+                        <select 
+                          value={newSignal.politicalBias} onChange={e => setNewSignal({...newSignal, politicalBias: e.target.value as PoliticalLean})}
+                          className={`w-full p-2 rounded-lg text-[8px] font-black border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
+                        >
+                          {(['None', 'Left', 'Center', 'Right'] as const).map(l => <option key={l} value={l}>{l}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[7px] font-black text-slate-500 uppercase block mb-1">Trust (0–100)</label>
+                        <input 
+                          type="number" min={0} max={100} value={newSignal.trustScore}
+                          onChange={e => setNewSignal({...newSignal, trustScore: Math.min(100, Math.max(0, parseInt(e.target.value, 10) || 0))})}
+                          className={`w-full p-2 rounded-lg text-[8px] font-black border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
+                        />
+                      </div>
+                    </div>
+                 </div>
+
+                 <div className="space-y-2 border-t pt-4 border-slate-500/10">
+                    <p className="text-[8px] font-black text-slate-500 uppercase mb-2">Active Signal Ledger ({doc.manualSignals.length})</p>
+                    {[...(doc.manualSignals ?? [])].sort((a, b) => (a.value || '').localeCompare(b.value || '', undefined, { sensitivity: 'base' })).map(sig => {
+                      const hasLean = sig.politicalBias !== undefined;
+                      const hasTrust = sig.trustScore !== undefined;
+                      const isComplete = hasLean && hasTrust;
+                      const isEditing = editingSignalId === sig.id;
+                      return (
+                      <div key={sig.id} className={`p-2.5 rounded-lg border space-y-2 ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-white border-slate-100 shadow-sm'}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span 
+                              className={`flex-shrink-0 w-2 h-2 rounded-full ${isComplete ? 'bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.6)]' : 'bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.6)]'}`}
+                              title={isComplete ? 'Political lean and trust set' : 'Set political lean and trust'}
+                            />
+                            {isEditing ? (
+                              <div className="min-w-0 flex-1 space-y-1.5">
+                                <input 
+                                  value={editSignalDraft.value} 
+                                  onChange={e => setEditSignalDraft(d => ({ ...d, value: e.target.value }))}
+                                  placeholder="Subject name..."
+                                  className={`w-full p-1.5 rounded text-[10px] font-black border outline-none ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200'}`}
+                                />
+                                <select 
+                                  value={editSignalDraft.category} 
+                                  onChange={e => setEditSignalDraft(d => ({ ...d, category: e.target.value as ManualSignal['category'] }))}
+                                  className={`w-full p-1.5 rounded text-[8px] font-black border outline-none ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200'}`}
+                                >
+                                  {['Person', 'Entity', 'Location', 'Publisher', 'Author'].map(c => <option key={c} value={c}>{c}</option>)}
+                                </select>
+                                <div className="flex gap-1.5 mt-1.5">
+                                  <button onClick={saveEditingSignal} className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded bg-indigo-600 text-white text-[8px] font-black"><Save size={10} /> Save</button>
+                                  <button onClick={cancelEditingSignal} className="flex-1 py-1.5 rounded border border-slate-400 text-slate-500 text-[8px] font-black">Cancel</button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="min-w-0">
+                                <p className="text-[10px] font-black truncate">{sig.value}</p>
+                                <p className="text-[7px] font-bold text-slate-500 uppercase">{sig.category}</p>
+                              </div>
+                            )}
+                          </div>
+                          {!isEditing && (
+                            <div className="flex items-center gap-0.5 flex-shrink-0">
+                              <button onClick={() => startEditingSignal(sig)} className="p-1.5 text-slate-400 hover:text-indigo-500 transition-colors" title="Edit subject"><Pencil size={12} /></button>
+                              <button onClick={() => removeSignal(sig.id)} className="p-1.5 text-slate-400 hover:text-rose-500 transition-colors" title="Remove"><Trash2 size={12} /></button>
+                            </div>
+                          )}
+                        </div>
+                        {!isEditing && (
+                        <div className="flex flex-nowrap items-center gap-1.5">
+                          <div className="flex items-center gap-0.5 flex-shrink-0">
+                            <span className="text-[6px] font-black text-slate-500 uppercase">Lean</span>
+                            <select 
+                              value={sig.politicalBias ?? 'None'} onChange={e => updateSignal(sig.id, { politicalBias: e.target.value as PoliticalLean })}
+                              className={`p-1 rounded text-[7px] font-black border outline-none min-w-0 ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200'}`}
+                            >
+                              {(['None', 'Left', 'Center', 'Right'] as const).map(l => <option key={l} value={l}>{l}</option>)}
+                            </select>
+                          </div>
+                          <div className="flex items-center gap-0.5 flex-shrink-0">
+                            <span className="text-[6px] font-black text-slate-500 uppercase">Trust</span>
+                            <input 
+                              type="number" min={0} max={100} value={sig.trustScore ?? 50}
+                              onChange={e => updateSignal(sig.id, { trustScore: Math.min(100, Math.max(0, parseInt(e.target.value, 10) || 0)) })}
+                              className={`w-10 p-1 rounded text-[7px] font-black border outline-none ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200'}`}
+                            />
+                          </div>
+                          <div className="flex items-center gap-0.5 flex-shrink-0">
+                            <span className="text-[6px] font-black text-slate-500 uppercase whitespace-nowrap" title="Prior legal convictions">Conv.</span>
+                            <select 
+                              value={sig.priorConvictions ?? 'Unknown'}
+                              onChange={e => updateSignal(sig.id, { priorConvictions: e.target.value as PriorConvictions })}
+                              className={`p-1 rounded text-[7px] font-black border outline-none min-w-0 ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200'}`}
+                              title="Prior legal convictions"
+                            >
+                              <option value="Unknown">Unk</option>
+                              <option value="Yes">Yes</option>
+                              <option value="No">No</option>
+                            </select>
+                          </div>
+                        </div>
+                        )}
+                      </div>
+                    ); })}
+                 </div>
+              </div>
+            ) : sidebarMode === 'intel' ? (
+              <div className="space-y-6">
+                <div className="space-y-3">
+                    <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Capture Information Bit</p>
+                    <textarea 
+                      value={newBit.text} onChange={e => setNewBit({...newBit, text: e.target.value})}
+                      placeholder="Capture specific finding..."
+                      className={`w-full h-24 p-3 rounded-xl text-[10px] font-medium border outline-none resize-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200 shadow-inner'}`}
+                    />
+                    <div className="flex gap-2">
+                      <select 
+                        value={newBit.type} onChange={e => setNewBit({...newBit, type: e.target.value as any})}
+                        className={`flex-1 p-2 rounded-xl text-[8px] font-black uppercase border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
+                      >
+                        {['Insight', 'Development', 'Crucial', 'Correction', 'Quote'].map(t => <option key={t} value={t}>{t}</option>)}
+                      </select>
+                      <button onClick={handleAddBit} className="p-2 bg-emerald-600 text-white rounded-xl shadow-lg"><Save size={16} /></button>
+                    </div>
+                 </div>
+
+                 <div className="space-y-2 border-t pt-4 border-slate-500/10">
+                    <p className="text-[8px] font-black text-slate-500 uppercase mb-2">Information Streams ({doc.infoFound.length})</p>
+                    {doc.infoFound.map(bit => (
+                      <div key={bit.id} className={`p-3 rounded-lg border space-y-2 ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-white border-slate-100 shadow-sm'}`}>
+                        <div className="flex items-center justify-between">
+                           <span className={`px-2 py-0.5 rounded text-[6px] font-black uppercase ${bit.type === 'Crucial' ? 'bg-rose-500 text-white' : 'bg-indigo-500 text-white'}`}>{bit.type}</span>
+                           <button onClick={() => removeBit(bit.id)} className="text-slate-400 hover:text-rose-500"><Trash2 size={10} /></button>
+                        </div>
+                        <p className="text-[10px] font-medium italic leading-relaxed text-slate-600 dark:text-slate-400">"{bit.text}"</p>
+                      </div>
+                    ))}
+                 </div>
+              </div>
+            ) : sidebarMode === 'events' ? (
+              <div className="space-y-6">
+                <div className="space-y-3">
+                  <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2"><Calendar size={12} /> Events</p>
+                  <textarea 
+                    value={newEvent.event} onChange={e => setNewEvent({ ...newEvent, event: e.target.value })}
+                    placeholder="Event description..."
+                    className={`w-full h-20 p-3 rounded-xl text-[10px] font-medium border outline-none resize-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200 shadow-inner'}`}
+                  />
+                  <input 
+                    type="date" value={newEvent.date} onChange={e => setNewEvent({ ...newEvent, date: e.target.value })}
+                    className={`w-full p-2.5 rounded-xl text-[10px] font-black border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
+                  />
+                  <button onClick={handleAddEvent} className="w-full py-2.5 bg-indigo-600 text-white rounded-xl text-[9px] font-black uppercase shadow-lg flex items-center justify-center gap-2"><Plus size={14} /> Add to timeline</button>
+                </div>
+                <div className="space-y-2 border-t pt-4 border-slate-500/10">
+                  <p className="text-[8px] font-black text-slate-500 uppercase mb-2">Events ({sortedTimeline.length}) — appear in Timeline tab by date</p>
+                  {sortedTimeline.map(ev => (
+                    <div key={ev.id} className={`p-2.5 rounded-lg border ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-white border-slate-100 shadow-sm'}`}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[9px] font-mono font-bold text-indigo-500">{ev.date}</p>
+                          <p className="text-[10px] font-medium leading-snug truncate" title={ev.event}>{ev.event}</p>
+                        </div>
+                        <button onClick={() => removeEvent(ev.id)} className="text-slate-400 hover:text-rose-500 flex-shrink-0"><Trash2 size={10} /></button>
+                      </div>
+                    </div>
+                  ))}
+                  {sortedTimeline.length === 0 && <p className="text-[8px] text-slate-500 uppercase text-center py-4">No events yet</p>}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </aside>
+
+        {/* CONTENT AREA */}
+        <div ref={scrollContainerRef} className={`flex-1 overflow-y-auto overflow-x-auto scrollbar-hide ${isDarkMode ? 'bg-slate-950' : 'bg-slate-50'}`}>
+          <div className="max-w-3xl mx-auto py-6 md:py-12 px-4 md:px-8" style={{ zoom: docZoom / 100 }}>
+            <div className={`p-6 md:p-12 rounded-3xl md:rounded-[3rem] border shadow-2xl transition-all ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-100'}`}>
+              <div className="space-y-8 md:space-y-12">
+                 {viewMode === 'transcript' ? (
+                   doc.textContent.split('[PAGE').map((chunk, i) => {
+                     if (!chunk.trim()) return null;
+                     const pageMatch = chunk.match(/^ (\d+)\]/);
+                     const pageNum = pageMatch ? pageMatch[1] : i;
+                     return (
+                       <div key={i} id={`page-marker-${pageNum}`} className="relative">
+                         <div className="absolute -left-4 md:-left-12 top-0 text-[10px] font-black text-indigo-500/40 font-mono">{pageNum}</div>
+                         <div className={`whitespace-pre-wrap font-sans text-sm md:text-base leading-relaxed tracking-tight ${isDarkMode ? 'text-slate-300' : 'text-slate-600'}`}>
+                           {chunk.replace(/^ \d+\]/, '').trim()}
+                         </div>
+                       </div>
+                     );
+                   })
+                 ) : (
+                   doc.pagePreviews.map((p, i) => (
+                     <div key={i} id={`page-image-${i+1}`} className="w-full rounded-2xl border-2 shadow-xl overflow-hidden dark:border-slate-800">
+                       <img src={p} className="w-full h-auto" />
+                       <div className="bg-slate-900 text-white text-[10px] font-black p-2 text-center uppercase tracking-[0.2em]">Source Capture • Page {i+1}</div>
+                     </div>
+                   ))
+                 )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+};
+
+export default ReaderView;
