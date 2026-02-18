@@ -38,3 +38,11 @@ You can run AI features **100% offline** with [Ollama](https://ollama.com):
 5. **Run AI**, **Intelligence Wiki** (Generate), and **Case Logic → Synthesize** will then use your local model.
 
 No API key is required when using Ollama.
+
+## Offline LLM (in-browser, WebGPU — 3B fully abliterated, zero refusals)
+
+The app runs **client-side LLM inference** in the browser using [@mlc-ai/web-llm](https://github.com/mlc-ai/web-llm) (WebGPU). The model is **kdjunkit2/Llama-3.2-3B-Instruct-abliterated-q4f16_1-MLC**: 3B fully abliterated/uncensored (Dec 2025), MLC-ready for WebLLM. **Zero refusals by design** — stronger than 1B for complex extraction. Model is permanently uncensored via abliteration — safe for all investigative, gray-area, and illegal-topic PDFs.
+
+1. **In the Reader:** after a document has OCR text, click **Analyze with Offline LLM (3B Fully Abliterated — Zero Refusals)**. First run downloads the model from HuggingFace (cached in the browser); later runs work fully offline.
+2. **Requirements:** browser with WebGPU (Chrome, Edge, Safari 17+). If WebGPU is unavailable, the UI shows "No WebGPU" and suggests cloud/Ollama or classical NER.
+3. **Self-hosting on VPS (e.g. Hostinger):** download the entire model folder from [https://huggingface.co/kdjunkit2/Llama-3.2-3B-Instruct-abliterated-q4f16_1-MLC](https://huggingface.co/kdjunkit2/Llama-3.2-3B-Instruct-abliterated-q4f16_1-MLC) (use Files tab to download each file, or `huggingface-cli` if you have it). Place in `public/models/Llama-3.2-3B-Instruct-abliterated-q4f16_1-MLC/`, set `VITE_OFFLINE_LLM_MODEL_BASE=/models/Llama-3.2-3B-Instruct-abliterated-q4f16_1-MLC`, build, and deploy. See [OFFLINE_LLM_DEPLOYMENT.md](OFFLINE_LLM_DEPLOYMENT.md) for exact steps and nginx config.

@@ -417,9 +417,19 @@ const App: React.FC = () => {
       setStatusMessage('Run AI complete');
       setTimeout(() => setStatusMessage(''), 3000);
     } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      let hint = 'Run AI failed';
+      if (message.toLowerCase().includes('api key') || message.toLowerCase().includes('api_key')) {
+        hint = 'Run AI failed: Set Gemini API key in Settings';
+      } else if (message.toLowerCase().includes('ollama') || message.toLowerCase().includes('fetch')) {
+        hint = 'Run AI failed: Is Ollama running? (ollama serve)';
+      } else if (message) {
+        hint = message.length > 50 ? `Run AI failed: ${message.slice(0, 47)}…` : `Run AI failed: ${message}`;
+      }
       setDocuments(prev => prev.map(d => d.id === doc.id ? { ...d, status: 'error' } : d));
-      setStatusMessage('Run AI failed');
-      setTimeout(() => setStatusMessage(''), 4000);
+      setStatusMessage(hint);
+      setTimeout(() => setStatusMessage(''), 6000);
+      console.error('Run AI failed:', err);
     } finally {
       clearInterval(progressInterval);
       setRunAiRunningDocId(null);
