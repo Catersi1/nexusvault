@@ -1,6 +1,7 @@
 
 export enum ProjectTab {
   LIBRARY = 'Library',
+  KNOWLEDGE_GRAPH = 'Knowledge Graph',
   ANALYSIS = 'Analysis',
   READER = 'Reader',
   WEB_RESEARCH = 'Web Research',
@@ -73,6 +74,8 @@ export interface ForensicWiki {
   supportingDocIds: string[];
   lastUpdated: string;
   valuation: number;
+  /** Political leaning of the subject (person/entity). */
+  politicalLean?: PoliticalLean;
 }
 
 export interface Entity {
@@ -94,6 +97,8 @@ export interface TimelineEvent {
   userNotes?: string;
   linkedDocIds?: string[];
   isAiGenerated?: boolean;
+   /** Visual importance for heat-coloring in the timeline. */
+  importance?: 'low' | 'medium' | 'high' | 'critical';
 }
 
 export interface HotWord {
@@ -119,6 +124,9 @@ export interface ManualSignal {
   linkedBitIds?: string[]; // IDs of linked InformationBits
 }
 
+/** Library relevance/importance tag for a document. */
+export type DocumentRelevanceTag = 'related' | 'somewhat_related' | 'unrelated_but_relevant';
+
 export interface DocumentData {
   id: string;
   title: string;
@@ -126,6 +134,8 @@ export interface DocumentData {
   size: string;
   type: string;
   docCategory?: string;
+  /** Tag for document importance: related, somewhat related, or unrelated but relevant. */
+  relevanceTag?: DocumentRelevanceTag;
   status: 'complete' | 'error' | 'processing' | 'local-only' | 'pending';
   ocrProgress?: number;
   hasAiAnalysis: boolean;
@@ -152,6 +162,8 @@ export interface DocumentData {
   approvedAt?: string;
   isConflict?: boolean;
   isDuplicate?: boolean;
+  /** If true, this doc is marked for Knowledge Graph extraction. */
+  includeInKg?: boolean;
 }
 
 export interface CaseLogic {
@@ -161,6 +173,27 @@ export interface CaseLogic {
   actors: string[];
 }
 
+/** A single chunk in the case-logic RAG knowledge base. Used to guide the LLM when synthesizing hypotheses. */
+export interface RagChunk {
+  id: string;
+  title: string;
+  content: string;
+  category?: string;
+  order?: number;
+}
+
+/** Which canvas graph tool is active; each has its own tab and nodes/links. */
+export type CanvasGraphType =
+  | 'forensic'      // Evidence board (default)
+  | 'process'      // Process flow chart
+  | 'org'          // Organizational chart
+  | 'story'        // Story map (e.g. seven-point structure)
+  | 'mindmap'      // Mind map
+  | 'visualstory'; // Visual storytelling templates
+
+/** Node shape for flowcharts, story maps, etc. */
+export type CanvasNodeShape = 'box' | 'rounded' | 'diamond' | 'oval' | 'hexagon' | 'parallelogram';
+
 export interface CanvasNode {
   id: string;
   type: 'doc' | 'actor' | 'node' | 'entity-bubble' | 'note' | 'info-bit';
@@ -169,6 +202,10 @@ export interface CanvasNode {
   label: string;
   refId?: string;
   size?: number;
+  /** Which canvas tab this node belongs to. Omitted = forensic. */
+  graphType?: CanvasGraphType;
+  /** Shape for process/org/story modes. */
+  shape?: CanvasNodeShape;
 }
 
 export interface CanvasLink {
@@ -176,6 +213,8 @@ export interface CanvasLink {
   sourceId: string;
   targetId: string;
   label?: string;
+  /** Which canvas tab this link belongs to. Omitted = forensic. */
+  graphType?: CanvasGraphType;
 }
 
 export type CanvasViewMode = 'Network' | 'Pyramid';

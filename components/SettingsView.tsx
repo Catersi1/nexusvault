@@ -6,12 +6,18 @@ import {
   Moon, Sun, ExternalLink, History,
   ShieldCheck, HeartPulse, ListChecks, Activity,
   CheckCircle2, ImageIcon, Monitor, Zap, Globe, Mic, Search,
-  AlertTriangle, Archive, RefreshCw, Layers, Server, Info
+  AlertTriangle, Archive, RefreshCw, Layers, Server, Info, FileText, Terminal
 } from 'lucide-react';
+import CHEATSHEET_RAW from '../CHEATSHEET.md?raw';
 import { VaultService } from '../services/vaultService';
 import { ollamaAvailable, ollamaListModels, getLLMProvider, getOllamaModel, LLM_PROVIDER_KEY, OLLAMA_MODEL_KEY, type LLMProvider, type OllamaModel } from '../services/ollamaService';
+import { getNexusLocalApiUrl, setNexusLocalApiUrl, NEXUS_LOCAL_API_URL_KEY, NEXUS_LOCAL_API_URL_DEFAULT } from '../services/nexusLocalApi';
+import { checkLmStudioConnection } from '../services/lmStudioService';
 
 export { getLLMProvider, getOllamaModel, type LLMProvider };
+export { NEXUS_LOCAL_API_URL_KEY, NEXUS_LOCAL_API_URL_DEFAULT, getNexusLocalApiUrl, setNexusLocalApiUrl };
+
+export type SystemIssue = { id: string; message: string; at: number };
 
 interface Props {
   onExport: () => void;
@@ -22,20 +28,40 @@ interface Props {
   isDarkMode: boolean;
   toggleDarkMode: () => void;
   onForceMirrorSync: () => void;
+  systemIssues: SystemIssue[];
+  onClearSystemIssues: () => void;
 }
 
 const SettingsView: React.FC<Props> = ({ 
-  onExport, onImport, onClearVault, onSelectKey, hasApiKey, isDarkMode, toggleDarkMode, onForceMirrorSync
+  onExport, onImport, onClearVault, onSelectKey, hasApiKey, isDarkMode, toggleDarkMode, onForceMirrorSync,
+  systemIssues, onClearSystemIssues
 }) => {
   const [persistenceHealth, setPersistenceHealth] = useState<any>(null);
   const [llmProvider, setLlmProvider] = useState<LLMProvider>(() => getLLMProvider());
   const [ollamaModel, setOllamaModel] = useState<string>(() => getOllamaModel());
   const [ollamaModels, setOllamaModels] = useState<OllamaModel[]>([]);
   const [ollamaStatus, setOllamaStatus] = useState<'idle' | 'checking' | 'ok' | 'error'>('idle');
+  const [localApiUrl, setLocalApiUrl] = useState<string>(() => getNexusLocalApiUrl());
+  const [localApiUrlSaved, setLocalApiUrlSaved] = useState(false);
+  const [lmStudioStatus, setLmStudioStatus] = useState<'idle' | 'checking' | 'ok' | 'error'>('idle');
+  const [lmStudioError, setLmStudioError] = useState<string>('');
+  const [warnOtherTab, setWarnOtherTab] = useState<boolean>(() => localStorage.getItem('nexus_warn_other_tab') !== 'false');
 
   useEffect(() => {
     setPersistenceHealth(VaultService.getPersistenceHealth());
   }, []);
+
+  const checkLmStudio = async () => {
+    setLmStudioStatus('checking');
+    setLmStudioError('');
+    const result = await checkLmStudioConnection();
+    if (result.ok) {
+      setLmStudioStatus('ok');
+    } else {
+      setLmStudioStatus('error');
+      setLmStudioError(result.error);
+    }
+  };
 
   const handleLLMProviderChange = (p: LLMProvider) => {
     setLlmProvider(p);
@@ -63,6 +89,16 @@ const SettingsView: React.FC<Props> = ({
   useEffect(() => {
     if (llmProvider === 'ollama' && ollamaModels.length === 0) checkOllama();
   }, [llmProvider]);
+
+  const handleLocalApiUrlSave = () => {
+    const url = (localApiUrl || '').trim() || NEXUS_LOCAL_API_URL_DEFAULT;
+    setNexusLocalApiUrl(url);
+    setLocalApiUrl(url);
+    setLocalApiUrlSaved(true);
+    setLmStudioStatus('idle');
+    setLmStudioError('');
+    setTimeout(() => setLocalApiUrlSaved(false), 2000);
+  };
 
   const VERSION_LOG = [
     { v: "4.2.8", date: "2025-02-26", log: "Fixed Folder Mapping & consolidated API Handshaking to Settings" },
@@ -97,12 +133,94 @@ const SettingsView: React.FC<Props> = ({
       
       <div className="max-w-5xl mx-auto space-y-12 pb-32">
         
-        <header className="flex items-center gap-6">
-           <div className="p-5 bg-indigo-600 rounded-[2.5rem] shadow-2xl text-white"><Settings size={32} /></div>
-           <div>
-              <h2 className="text-4xl font-black tracking-tighter">System Control</h2>
-              <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Enterprise Platform Management • Nexus v4.2.8</p>
+        <header className="flex flex-col gap-6">
+           <div className="flex items-center gap-6">
+              <div className="p-5 bg-indigo-600 rounded-[2.5rem] shadow-2xl text-white"><Settings size={32} /></div>
+              <div>
+                 <h2 className="text-4xl font-black tracking-tighter">System Control</h2>
+                 <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Enterprise Platform Management • Nexus v4.2.8</p>
+              </div>
            </div>
+
+           {/* LM Studio API — in header so always visible */}
+           <div className={`flex flex-wrap items-end gap-4 p-6 rounded-2xl border-2 ${isDarkMode ? 'bg-violet-950/40 border-violet-500/50' : 'bg-violet-100 border-violet-300'}`}>
+              <div className="flex-1 min-w-[200px]">
+                 <label className="block text-[10px] font-black uppercase tracking-widest text-violet-600 dark:text-violet-400 mb-2">
+                    LM Studio / Local API URL
+                 </label>
+                 <input
+                   type="text"
+                   value={localApiUrl}
+                   onChange={(e) => setLocalApiUrl(e.target.value)}
+                   onBlur={handleLocalApiUrlSave}
+                   placeholder={NEXUS_LOCAL_API_URL_DEFAULT}
+                   className={`w-full py-2.5 px-3 rounded-lg text-sm font-medium border-2 ${isDarkMode ? 'bg-slate-900 border-slate-600 text-white placeholder:text-slate-500' : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400'}`}
+                   aria-label="LM Studio Local API URL"
+                 />
+                 <p className="text-[9px] text-slate-500 mt-1">e.g. http://localhost:1234/v1 — Run AI uses this for vision/document extraction. You must load a model in LM Studio (left sidebar) before Run AI.</p>
+              </div>
+              <div className="w-full flex items-center justify-between gap-4 flex-wrap mt-4 pt-4 border-t border-violet-500/20">
+                 <span className="text-[10px] font-black uppercase text-violet-600 dark:text-violet-400">LM Studio status</span>
+                 <span className={`text-[10px] font-bold uppercase ${lmStudioStatus === 'ok' ? 'text-emerald-600 dark:text-emerald-400' : lmStudioStatus === 'error' ? 'text-rose-600 dark:text-rose-400' : lmStudioStatus === 'checking' ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500'}`}>
+                    {lmStudioStatus === 'idle' && 'Connection: Not checked'}
+                    {lmStudioStatus === 'checking' && 'Connection: Checking…'}
+                    {lmStudioStatus === 'ok' && 'Connection: Running and working fine'}
+                    {lmStudioStatus === 'error' && `Connection: Unable to connect — ${lmStudioError.slice(0, 180)}`}
+                 </span>
+                 <button type="button" onClick={checkLmStudio} disabled={lmStudioStatus === 'checking'} className="py-2 px-4 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[10px] font-black uppercase disabled:opacity-50">
+                    {lmStudioStatus === 'checking' ? 'Checking…' : 'Check connection'}
+                 </button>
+              </div>
+              {lmStudioStatus === 'error' && (
+                <p className="text-[9px] text-amber-600 dark:text-amber-400 mt-2">
+                  Ensure LM Studio is running, a model is loaded, and &quot;Local Server&quot; is enabled. If the URL is correct, the server may block browser requests (CORS)—use the same machine and port or try in a new tab.
+                </p>
+              )}
+              <button type="button" onClick={handleLocalApiUrlSave} className="py-2.5 px-5 rounded-lg bg-violet-600 text-white text-[10px] font-black uppercase tracking-widest hover:bg-violet-500 transition-colors h-[42px]">
+                 Save
+              </button>
+              {localApiUrlSaved && <span className="text-[9px] font-black text-emerald-600 dark:text-emerald-400">Saved</span>}
+           </div>
+
+           {/* System issues — persistent log so messages don't disappear */}
+           <section className={`p-6 rounded-2xl border-2 ${isDarkMode ? 'bg-rose-950/30 border-rose-500/50' : 'bg-rose-50 border-rose-300'}`}>
+             <div className="flex items-center justify-between gap-4 flex-wrap mb-4">
+               <h3 className="text-xs font-black uppercase tracking-widest text-rose-600 dark:text-rose-400 flex items-center gap-2">
+                 <AlertTriangle size={18} /> System issues {systemIssues.length > 0 ? `(${systemIssues.length})` : ''}
+               </h3>
+               {systemIssues.length > 0 && (
+                 <button
+                   type="button"
+                   onClick={onClearSystemIssues}
+                   className="py-2 px-4 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold uppercase"
+                 >
+                   Clear all
+                 </button>
+               )}
+             </div>
+             {systemIssues.length > 0 ? (
+               <>
+                 <ul className="space-y-3 max-h-[280px] overflow-y-auto scrollbar-hide">
+                   {systemIssues.map((issue) => (
+                     <li
+                       key={issue.id}
+                       className={`flex flex-col gap-1 p-3 rounded-xl border text-left ${isDarkMode ? 'bg-slate-900/80 border-slate-700' : 'bg-white border-rose-200'}`}
+                     >
+                       <p className={`text-sm font-medium ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
+                         {issue.message}
+                       </p>
+                       <time className="text-[10px] text-slate-500 font-mono">
+                         {new Date(issue.at).toLocaleString()}
+                       </time>
+                     </li>
+                   ))}
+                 </ul>
+                 <p className="text-[9px] text-slate-500 mt-3">Issues from Run AI, OCR, and NLP are listed here until you clear them. Check API key, Ollama, or LM Studio above to fix failures.</p>
+               </>
+             ) : (
+               <p className={`text-sm ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>No issues recorded. Failures from Run AI, OCR, or NLP will appear here so you can track and fix them.</p>
+             )}
+           </section>
         </header>
 
         {/* What the app does */}
@@ -170,18 +288,23 @@ const SettingsView: React.FC<Props> = ({
               </div>
               <div className="space-y-4">
                  <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest leading-relaxed">
-                    Choose cloud (Gemini) or local (Ollama) for Wiki synthesis and Case Logic hypothesis. Run AI in Reader uses the same provider when available.
+                    Choose cloud (Gemini), local Ollama, or LM Studio for Run AI and Wiki synthesis. OCR uses PDF.js; Run AI with LM Studio sends page images to your local vision model.
                  </p>
-                 <div className="flex gap-4">
-                    <label className={`flex-1 p-4 rounded-2xl border cursor-pointer transition-all ${llmProvider === 'gemini' ? 'border-indigo-500 bg-indigo-500/10' : isDarkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-slate-50'}`}>
+                 <div className="flex flex-wrap gap-4">
+                    <label className={`flex-1 min-w-[120px] p-4 rounded-2xl border cursor-pointer transition-all ${llmProvider === 'gemini' ? 'border-indigo-500 bg-indigo-500/10' : isDarkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-slate-50'}`}>
                        <input type="radio" name="llm" checked={llmProvider === 'gemini'} onChange={() => handleLLMProviderChange('gemini')} className="sr-only" />
                        <span className="text-[10px] font-black uppercase">Gemini (cloud)</span>
                        <p className="text-[9px] text-slate-500 mt-1">Requires API key above</p>
                     </label>
-                    <label className={`flex-1 p-4 rounded-2xl border cursor-pointer transition-all ${llmProvider === 'ollama' ? 'border-emerald-500 bg-emerald-500/10' : isDarkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-slate-50'}`}>
+                    <label className={`flex-1 min-w-[120px] p-4 rounded-2xl border cursor-pointer transition-all ${llmProvider === 'ollama' ? 'border-emerald-500 bg-emerald-500/10' : isDarkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-slate-50'}`}>
                        <input type="radio" name="llm" checked={llmProvider === 'ollama'} onChange={() => handleLLMProviderChange('ollama')} className="sr-only" />
                        <span className="text-[10px] font-black uppercase">Ollama (local)</span>
                        <p className="text-[9px] text-slate-500 mt-1">100% offline after model pull</p>
+                    </label>
+                    <label className={`flex-1 min-w-[120px] p-4 rounded-2xl border cursor-pointer transition-all ${llmProvider === 'lmstudio' ? 'border-violet-500 bg-violet-500/10' : isDarkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-slate-50'}`}>
+                       <input type="radio" name="llm" checked={llmProvider === 'lmstudio'} onChange={() => handleLLMProviderChange('lmstudio')} className="sr-only" />
+                       <span className="text-[10px] font-black uppercase">LM Studio (vision)</span>
+                       <p className="text-[9px] text-slate-500 mt-1">Uses Local API URL above</p>
                     </label>
                  </div>
                  {llmProvider === 'ollama' && (
@@ -218,6 +341,9 @@ const SettingsView: React.FC<Props> = ({
                  <div className="px-3 py-1 bg-emerald-500/10 text-emerald-500 rounded-lg text-[8px] font-black">SYNCED</div>
               </div>
               <div className="space-y-4">
+                 <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold bg-amber-500/10 border border-amber-500/20 rounded-xl p-3">
+                    Keep your data: Your library is stored in this browser for this exact URL. Always use the same address (e.g. <code className="bg-black/10 px-1 rounded">http://localhost:3000</code>). If you open a different port, you’ll see a new empty vault. Bookmark your app URL.
+                 </p>
                  <div className={`p-4 rounded-2xl border bg-emerald-500/5 border-emerald-500/20 flex items-center justify-between`}>
                     <div className="flex items-center gap-3">
                        <ShieldCheck className="text-emerald-500" size={16} />
@@ -225,6 +351,20 @@ const SettingsView: React.FC<Props> = ({
                     </div>
                     <span className="text-[8px] font-black text-emerald-500 uppercase">Optimal</span>
                  </div>
+                 <label className={`flex items-center justify-between gap-4 p-4 rounded-2xl border cursor-pointer ${isDarkMode ? 'bg-slate-800/50 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
+                    <span className="text-[10px] font-black uppercase">Warn when another tab is open</span>
+                    <input
+                      type="checkbox"
+                      checked={warnOtherTab}
+                      onChange={(e) => {
+                        const v = e.target.checked;
+                        setWarnOtherTab(v);
+                        localStorage.setItem('nexus_warn_other_tab', v ? 'true' : 'false');
+                      }}
+                      className="rounded border-slate-400 text-indigo-600"
+                    />
+                 </label>
+                 <p className="text-[9px] text-slate-500">When on, a banner appears if you open the app in a second tab at this address (helps avoid LM Studio and vault issues).</p>
                  <button onClick={onExport} className="w-full py-4 bg-indigo-600 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-xl shadow-indigo-900/40 flex items-center justify-center gap-2">
                     <Download size={14} /> Create Recovery Node
                  </button>
@@ -314,6 +454,30 @@ const SettingsView: React.FC<Props> = ({
               </div>
            </section>
         </div>
+
+        {/* Cheat script sheet — mirrors CHEATSHEET.md in project */}
+        <section className={`p-8 rounded-[3rem] border shadow-sm ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+          <div className="flex items-center gap-3 mb-6">
+            <Terminal size={20} className="text-amber-500" />
+            <h3 className="text-xs font-black uppercase tracking-widest">Cheat script sheet</h3>
+            <FileText size={16} className="text-slate-400" />
+          </div>
+          <p className={`text-[10px] font-bold uppercase tracking-widest mb-4 ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+            Quick reference for dev server, kill port, build, and local AI. Source: <code className="bg-black/10 dark:bg-white/10 px-1.5 py-0.5 rounded">CHEATSHEET.md</code> in the app folder.
+          </p>
+          <div className={`mb-4 p-4 rounded-2xl border ${isDarkMode ? 'bg-indigo-950/30 border-indigo-500/30' : 'bg-indigo-50 border-indigo-200'}`}>
+            <span className="text-[9px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400 block mb-1">Mounted instance address</span>
+            <a href={typeof window !== 'undefined' ? window.location.origin : ''} target="_blank" rel="noopener noreferrer" className="text-sm font-mono font-bold text-indigo-700 dark:text-indigo-300 hover:underline break-all">
+              {typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000'}
+            </a>
+            <p className="text-[9px] text-slate-500 mt-1">Bookmark this URL to keep the same vault.</p>
+          </div>
+          <div className={`rounded-2xl border overflow-hidden ${isDarkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
+            <pre className={`p-6 text-[11px] font-mono leading-relaxed overflow-x-auto overflow-y-auto max-h-[420px] whitespace-pre-wrap break-words ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
+              {CHEATSHEET_RAW}
+            </pre>
+          </div>
+        </section>
       </div>
     </div>
   );

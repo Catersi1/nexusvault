@@ -4,11 +4,12 @@ import {
   Brain, Moon, Sun, Database, RefreshCw, 
   Zap, History, ShieldAlert, FileText, Globe,
   Loader2, Activity, Sparkles, BookOpen, Key, Settings,
-  ShoppingBag, Landmark, Search, Users, Menu, X, Crown
+  ShoppingBag, Landmark, Search, Users, Menu, X, Crown, Network
 } from 'lucide-react';
-import { ProjectTab, DocumentData, CaseLogic, CanvasNode, CanvasLink, BountyQuestion, ForensicWiki, ManualSignal } from './types';
+import { ProjectTab, DocumentData, CaseLogic, CanvasNode, CanvasLink, BountyQuestion, ForensicWiki, ManualSignal, RagChunk, Entity } from './types';
 import { GeminiService } from './services/geminiService';
-import { getLLMProvider, getOllamaModel, analyzeDocumentOllama } from './services/ollamaService';
+import { getLLMProvider, getOllamaModel, analyzeDocumentOllama, ollamaAvailable } from './services/ollamaService';
+import { analyzeDocumentWithLmStudio, checkLmStudioConnection } from './services/lmStudioService';
 import { VaultService } from './services/vaultService';
 import LibraryView from './components/LibraryView';
 import CaseLogicView from './components/CaseLogicView';
@@ -22,6 +23,7 @@ import SettingsView from './components/SettingsView';
 import PublicMarketplace from './components/PublicMarketplace';
 import IntelligenceWiki from './components/IntelligenceWiki';
 import WebResearchView from './components/WebResearchView';
+import KgLibraryView from './components/KgLibraryView';
 
 function mergeEntitiesIntoManualSignals(
   existing: ManualSignal[],
@@ -48,6 +50,18 @@ function mergeEntitiesIntoManualSignals(
     });
   }
   return [...existing, ...added];
+}
+
+function normalizeDocEntities(entities: { name: string; type: string }[] | undefined | null): Entity[] {
+  return (entities || []).map((entity) => {
+    const rawType = (entity.type || '').toLowerCase();
+    let type: Entity['type'] = 'Other';
+    if (rawType === 'person') type = 'Person';
+    else if (rawType === 'org' || rawType === 'organization' || rawType === 'entity' || rawType === 'company') type = 'Org';
+    else if (rawType === 'gov' || rawType === 'government') type = 'Gov';
+    else if (rawType === 'object' || rawType === 'document') type = 'Object';
+    return { name: entity.name, type };
+  });
 }
 
 declare global {
@@ -91,23 +105,37 @@ const App: React.FC = () => {
 
   const [bounties, setBounties] = useState<BountyQuestion[]>([]);
   const [wikis, setWikis] = useState<ForensicWiki[]>([]);
+  const [ragChunks, setRagChunks] = useState<RagChunk[]>([]);
 
+  const [otherTabDetected, setOtherTabDetected] = useState(false);
   const [activeTaskCount, setActiveTaskCount] = useState(0);
+  const [systemIssues, setSystemIssues] = useState<{ id: string; message: string; at: number }[]>([]);
   const processingQueueRef = useRef<string[]>([]);
+
+  const addSystemIssue = useCallback((message: string) => {
+    if (!message?.trim()) return;
+    setSystemIssues(prev => {
+      const next = [{ id: `issue-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`, message: message.trim(), at: Date.now() }, ...prev];
+      return next.slice(0, 30);
+    });
+  }, []);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
   const ocrReuploadInputRef = useRef<HTMLInputElement>(null);
   const ocrReuploadDocIdRef = useRef<string | null>(null);
-  const pendingNeuralLinkDocIdRef = useRef<string | null>(null); // Run AI NER after OCR when user clicked Neural Link on pending doc
+  const pendingNeuralLinkDocIdRef = useRef<string | null>(null);
+  const runAiAfterNlpDocIdRef = useRef<string | null>(null);
   const isSyncingRef = useRef(false);
   const isHydratedRef = useRef(false); // CRITICAL: Strict hydration guard
   const fileCacheRef = useRef<Map<string, File>>(new Map());
   const documentsRef = useRef<DocumentData[]>(documents);
   const activeTaskCountRef = useRef(activeTaskCount);
+  const unloadBackupRef = useRef({ documents, caseLogic, canvasNodes, canvasLinks, bounties, wikis, ragChunks });
   documentsRef.current = documents;
   activeTaskCountRef.current = activeTaskCount;
+  unloadBackupRef.current = { documents, caseLogic, canvasNodes, canvasLinks, bounties, wikis, ragChunks };
 
   const checkKeyStatus = async () => {
     try {
@@ -120,11 +148,33 @@ const App: React.FC = () => {
 
   const bootSystem = useCallback(async () => {
     try {
-      const cachedDocs = await VaultService.getAllDocuments();
-      const cachedLogic = await VaultService.getProjectState<CaseLogic>("caseLogic");
-      const cachedCanvas = await VaultService.getProjectState<any>("canvas");
-      const cachedBounties = await VaultService.getProjectState<BountyQuestion[]>("bounties");
-      const cachedWikis = await VaultService.getProjectState<ForensicWiki[]>("wikis");
+      let cachedDocs = await VaultService.getAllDocuments();
+      let cachedLogic = await VaultService.getProjectState<CaseLogic>("caseLogic");
+      let cachedCanvas = await VaultService.getProjectState<any>("canvas");
+      let cachedBounties = await VaultService.getProjectState<BountyQuestion[]>("bounties");
+      let cachedWikis = await VaultService.getProjectState<ForensicWiki[]>("wikis");
+      let cachedRagChunks = await VaultService.getProjectState<RagChunk[]>("ragChunks");
+
+      // Restore from unload backup if user refreshed/closed before debounced sync wrote to IndexedDB
+      const unloadBackup = VaultService.getUnloadBackupFull();
+      if (unloadBackup && Array.isArray(unloadBackup.documents) && unloadBackup.documents.length > 0) {
+        const idbHadFewer = (cachedDocs?.length ?? 0) < unloadBackup.documents.length;
+        if (idbHadFewer || (cachedDocs?.length ?? 0) === 0) {
+          cachedDocs = unloadBackup.documents;
+          if (unloadBackup.caseLogic) cachedLogic = unloadBackup.caseLogic;
+          if (unloadBackup.canvas) cachedCanvas = unloadBackup.canvas;
+          if (unloadBackup.bounties) cachedBounties = unloadBackup.bounties ?? null;
+          if (unloadBackup.wikis) cachedWikis = unloadBackup.wikis ?? null;
+          if (unloadBackup.ragChunks) cachedRagChunks = unloadBackup.ragChunks ?? null;
+          await VaultService.saveDocumentsBatch(cachedDocs);
+          if (cachedLogic) await VaultService.saveProjectState("caseLogic", cachedLogic);
+          if (cachedCanvas) await VaultService.saveProjectState("canvas", cachedCanvas);
+          if (cachedBounties) await VaultService.saveProjectState("bounties", cachedBounties);
+          if (cachedWikis) await VaultService.saveProjectState("wikis", cachedWikis);
+          if (cachedRagChunks) await VaultService.saveProjectState("ragChunks", cachedRagChunks);
+          VaultService.clearUnloadBackup();
+        }
+      }
 
       // Auto-remove zero-size and duplicate documents from vault in background (no UI)
       let docsToUse = cachedDocs || [];
@@ -163,6 +213,7 @@ const App: React.FC = () => {
       if (cachedLogic) setCaseLogic(cachedLogic);
       if (cachedBounties) setBounties(cachedBounties);
       if (cachedWikis) setWikis(cachedWikis);
+      if (cachedRagChunks && Array.isArray(cachedRagChunks)) setRagChunks(cachedRagChunks);
       if (cachedCanvas) {
         setCanvasNodes(cachedCanvas.nodes || []);
         setCanvasLinks(cachedCanvas.links || []);
@@ -193,6 +244,45 @@ const App: React.FC = () => {
     bootSystem();
   }, [bootSystem]);
 
+  // Single-instance: detect other tabs at same origin to avoid LM Studio / vault issues
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const warnOtherTab = localStorage.getItem('nexus_warn_other_tab') !== 'false';
+    if (!warnOtherTab) return;
+    const tabId = `nexus-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const ch = new BroadcastChannel('nexus-instance');
+    ch.postMessage({ type: 'ping', id: tabId });
+    const onMsg = (e: MessageEvent) => {
+      const { type, id } = e.data || {};
+      if (type === 'ping' && id !== tabId) ch.postMessage({ type: 'pong', id: tabId });
+      if (type === 'pong' && id !== tabId) setOtherTabDetected(true);
+    };
+    ch.addEventListener('message', onMsg);
+    return () => { ch.removeEventListener('message', onMsg); ch.close(); };
+  }, []);
+
+  // Save state to localStorage on unload/refresh so next load in same origin restores it (handles refresh before debounced sync)
+  useEffect(() => {
+    const saveBackup = () => {
+      const { documents: docs, caseLogic: logic, canvasNodes: nodes, canvasLinks: links, bounties: b, wikis: w, ragChunks: r } = unloadBackupRef.current;
+      VaultService.saveUnloadBackup({
+        documents: docs,
+        caseLogic: logic,
+        canvas: nodes.length || links.length ? { nodes, links } : null,
+        bounties: b,
+        wikis: w,
+        ragChunks: r,
+      });
+    };
+    const onUnload = () => saveBackup();
+    window.addEventListener('pagehide', onUnload);
+    window.addEventListener('beforeunload', onUnload);
+    return () => {
+      window.removeEventListener('pagehide', onUnload);
+      window.removeEventListener('beforeunload', onUnload);
+    };
+  }, []);
+
   useEffect(() => {
     // PROTECTIVE GUARD: Never sync unless hydration from disk is confirmed complete
     if (!isHydratedRef.current || !isSystemReady || uploading || bootError) return;
@@ -207,6 +297,7 @@ const App: React.FC = () => {
           VaultService.saveProjectState("canvas", { nodes: canvasNodes, links: canvasLinks }),
           VaultService.saveProjectState("bounties", bounties),
           VaultService.saveProjectState("wikis", wikis),
+          VaultService.saveProjectState("ragChunks", ragChunks),
           documents.length > 0 ? VaultService.saveDocumentsBatch(documents) : Promise.resolve()
         ]);
         localStorage.setItem('nexus_dark_mode', isDarkMode.toString());
@@ -221,9 +312,9 @@ const App: React.FC = () => {
       }
     };
 
-    const timer = setTimeout(syncToVault, 3000); 
+    const timer = setTimeout(syncToVault, 800); // Persist sooner so refresh/reopen in same instance keeps changes
     return () => clearTimeout(timer);
-  }, [documents, selectedDoc, caseLogic, isDarkMode, canvasNodes, canvasLinks, isSystemReady, uploading, bounties, wikis, bootError]);
+  }, [documents, selectedDoc, caseLogic, isDarkMode, canvasNodes, canvasLinks, ragChunks, isSystemReady, uploading, bounties, wikis, bootError]);
 
   const handleUpdateDoc = async (updatedDoc: DocumentData) => {
     setDocuments(prev => prev.map(d => d.id === updatedDoc.id ? updatedDoc : d));
@@ -279,7 +370,9 @@ const App: React.FC = () => {
         textContent: text,
         pagePreviews: previews,
         ...localMeta,
-        manualSignals
+        entities: normalizeDocEntities(localMeta.entities),
+        manualSignals,
+        timeline: doc.timeline ?? []
       };
       await handleUpdateDoc(updated);
       fileCacheRef.current.delete(docId);
@@ -296,6 +389,7 @@ const App: React.FC = () => {
     } catch (err) {
       setDocuments(prev => prev.map(d => d.id === docId ? { ...d, status: 'error' } : d));
       setStatusMessage('OCR failed');
+      addSystemIssue('OCR failed — check file and try again or use Redo OCR.');
       setTimeout(() => setStatusMessage(''), 3000);
     } finally {
       setActiveTaskCount(prev => prev - 1);
@@ -303,7 +397,7 @@ const App: React.FC = () => {
       const nextId = processingQueueRef.current.shift();
       if (nextId) processSingleDoc(nextId);
     }
-  }, [handleUpdateDoc]);
+  }, [handleUpdateDoc, addSystemIssue]);
 
   const processSingleDocRef = useRef(processSingleDoc);
   processSingleDocRef.current = processSingleDoc;
@@ -360,37 +454,84 @@ const App: React.FC = () => {
         textContent: analysis.full_ocr_text ?? latestDoc.textContent,
         aiContext: analysis.ai_context ?? '',
         docCategory: analysis.doc_type || 'Forensic Unit',
-        entities: analysis.entities || [],
+        entities: normalizeDocEntities(analysis.entities),
         locations,
         timeline,
         hotWords: analysis.hotWords || [],
-        manualSignals
+        manualSignals,
+        author: (typeof analysis.author === 'string' && analysis.author.trim()) ? analysis.author.trim() : latestDoc.author,
+        publisher: (typeof analysis.publisher === 'string' && analysis.publisher.trim()) ? analysis.publisher.trim() : latestDoc.publisher
       };
       await handleUpdateDoc(updated);
       setStatusMessage('NLP complete');
       setTimeout(() => setStatusMessage(''), 3000);
+      if (runAiAfterNlpDocIdRef.current === doc.id) {
+        runAiAfterNlpDocIdRef.current = null;
+        try {
+          await handleRunAiScanRef.current?.(updated);
+        } catch (_) {
+          // Error already surfaced in handleRunAiScan
+        }
+      }
     } catch (err) {
       console.error('NLP failed:', err);
       setDocuments(prev => prev.map(d => d.id === doc.id ? { ...d, status: 'complete' } : d));
       setStatusMessage('NLP failed — try Redo NLP or check console');
+      addSystemIssue(`NLP failed: ${err instanceof Error ? err.message : String(err)}`);
       setTimeout(() => setStatusMessage(''), 4000);
+      runAiAfterNlpDocIdRef.current = null;
     } finally {
       setNlpRunningDocId(null);
     }
-  }, [handleUpdateDoc]);
+  }, [handleUpdateDoc, addSystemIssue]);
 
   const handleRunAiScan = useCallback(async (doc: DocumentData) => {
     if (doc.status !== 'complete') { alert("Unit must be initialized first."); return; }
+    const provider = getLLMProvider();
+
+    // Pre-flight: fail fast with a clear message so user knows exactly what to fix
+    if (provider === 'gemini') {
+      if (!GeminiService.hasGeminiApiKey()) {
+        const msg = 'Run AI failed: Add GEMINI_API_KEY to .env in project root and restart dev server (npm run dev).';
+        setStatusMessage(msg);
+        addSystemIssue(msg);
+        setTimeout(() => setStatusMessage(''), 8000);
+        return;
+      }
+    } else if (provider === 'ollama') {
+      const ok = await ollamaAvailable();
+      if (!ok) {
+        const msg = 'Run AI failed: Ollama is not running. Start it with: ollama serve';
+        setStatusMessage(msg);
+        addSystemIssue(msg);
+        setTimeout(() => setStatusMessage(''), 8000);
+        return;
+      }
+    } else if (provider === 'lmstudio') {
+      const result = await checkLmStudioConnection();
+      if (!result.ok) {
+        const msg = `Run AI failed: ${'error' in result ? result.error : 'LM Studio connection failed.'}`;
+        setStatusMessage(msg);
+        addSystemIssue(msg);
+        setTimeout(() => setStatusMessage(''), 8000);
+        return;
+      }
+    }
+
     setRunAiRunningDocId(doc.id);
     setRunAiProgress(0);
     const progressInterval = setInterval(() => {
       setRunAiProgress((p) => (p < 85 ? p + 12 : p));
     }, 800);
     try {
-      const provider = getLLMProvider();
-      const analysis = provider === 'ollama'
-        ? await analyzeDocumentOllama(getOllamaModel(), doc.title, doc.textContent || '')
-        : await GeminiService.analyzeDocument(doc.title, doc.textContent, doc.pagePreviews);
+      let analysis: any;
+      if (provider === 'ollama') {
+        analysis = await analyzeDocumentOllama(getOllamaModel(), doc.title, doc.textContent || '');
+      } else if (provider === 'lmstudio') {
+        analysis = await analyzeDocumentWithLmStudio(doc.title, doc.textContent || '', doc.pagePreviews || []);
+      } else {
+        analysis = await GeminiService.analyzeDocument(doc.title, doc.textContent, doc.pagePreviews);
+      }
       const timeline = (analysis.timeline || []).map((e: any, i: number) => ({
         id: e.id || `ai-${Date.now()}-${i}`,
         date: e.date || '',
@@ -410,7 +551,9 @@ const App: React.FC = () => {
         locations: analysis.locations || [],
         timeline,
         hotWords: analysis.hotWords || [],
-        manualSignals
+        manualSignals,
+        author: (typeof analysis.author === 'string' && analysis.author.trim()) ? analysis.author.trim() : doc.author,
+        publisher: (typeof analysis.publisher === 'string' && analysis.publisher.trim()) ? analysis.publisher.trim() : doc.publisher
       };
       await handleUpdateDoc(updated);
       setRunAiProgress(100);
@@ -418,27 +561,60 @@ const App: React.FC = () => {
       setTimeout(() => setStatusMessage(''), 3000);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
+      const lower = message.toLowerCase();
+      const isNetwork = /failed to fetch|network error|load failed|connection refused/i.test(message) || (err instanceof TypeError && message.includes('fetch'));
       let hint = 'Run AI failed';
-      if (message.toLowerCase().includes('api key') || message.toLowerCase().includes('api_key')) {
-        hint = 'Run AI failed: Set Gemini API key in Settings';
-      } else if (message.toLowerCase().includes('ollama') || message.toLowerCase().includes('fetch')) {
-        hint = 'Run AI failed: Is Ollama running? (ollama serve)';
-      } else if (message) {
-        hint = message.length > 50 ? `Run AI failed: ${message.slice(0, 47)}…` : `Run AI failed: ${message}`;
+      if (provider === 'gemini') {
+        if (lower.includes('api key') || lower.includes('api_key') || lower.includes('api key not set')) {
+          hint = 'Run AI failed: Set GEMINI_API_KEY in .env and restart dev server.';
+        } else {
+          hint = message ? `Run AI failed: ${message.slice(0, 90)}${message.length > 90 ? '…' : ''}` : hint;
+        }
+      } else if (provider === 'ollama') {
+        if (isNetwork || lower.includes('ollama')) {
+          hint = 'Run AI failed: Ollama not reachable. Run: ollama serve';
+        } else {
+          hint = message ? `Run AI failed: ${message.slice(0, 90)}${message.length > 90 ? '…' : ''}` : hint;
+        }
+      } else if (provider === 'lmstudio') {
+        if (lower.includes('api url') || lower.includes('not set') || isNetwork) {
+          hint = 'Run AI failed: LM Studio not reachable. Check URL in Settings and start Local Server.';
+        } else {
+          hint = message ? `Run AI failed: ${message.slice(0, 90)}${message.length > 90 ? '…' : ''}` : hint;
+        }
+      } else {
+        hint = message ? `Run AI failed: ${message.slice(0, 90)}${message.length > 90 ? '…' : ''}` : hint;
       }
       setDocuments(prev => prev.map(d => d.id === doc.id ? { ...d, status: 'error' } : d));
       setStatusMessage(hint);
-      setTimeout(() => setStatusMessage(''), 6000);
+      addSystemIssue(hint);
+      setTimeout(() => setStatusMessage(''), 10000);
       console.error('Run AI failed:', err);
     } finally {
       clearInterval(progressInterval);
       setRunAiRunningDocId(null);
       setRunAiProgress(0);
     }
-  }, [handleUpdateDoc]);
+  }, [handleUpdateDoc, addSystemIssue]);
 
   const handleDeepScanRef = useRef(handleDeepScan);
   handleDeepScanRef.current = handleDeepScan;
+  const handleRunAiScanRef = useRef(handleRunAiScan);
+  handleRunAiScanRef.current = handleRunAiScan;
+
+  const handleFullPipeline = useCallback((doc: DocumentData) => {
+    if (doc.status !== 'complete') {
+      pendingNeuralLinkDocIdRef.current = doc.id;
+      runAiAfterNlpDocIdRef.current = doc.id;
+      runOcr(doc.id);
+    } else if (!doc.hasAiAnalysis) {
+      runAiAfterNlpDocIdRef.current = doc.id;
+      handleDeepScan(doc);
+    } else {
+      runAiAfterNlpDocIdRef.current = doc.id;
+      handleDeepScan(doc);
+    }
+  }, [runOcr, handleDeepScan]);
 
   const handleNeuralLink = useCallback((doc: DocumentData) => {
     if (doc.hasAiAnalysis) return;
@@ -566,6 +742,7 @@ const App: React.FC = () => {
   const getTabIcon = (tab: ProjectTab) => {
     switch(tab) {
       case ProjectTab.LIBRARY: return <Database size={20} />;
+      case ProjectTab.KNOWLEDGE_GRAPH: return <Network size={20} />;
       case ProjectTab.ANALYSIS: return <Zap size={20} />;
       case ProjectTab.READER: return <BookOpen size={20} />;
       case ProjectTab.WEB_RESEARCH: return <Search size={20} />;
@@ -630,6 +807,21 @@ const App: React.FC = () => {
       {statusMessage && !uploading && (
         <div className={`fixed top-4 left-1/2 -translate-x-1/2 z-[9998] px-6 py-3 rounded-xl text-white text-sm font-black uppercase tracking-widest shadow-xl border ${statusMessage.toLowerCase().includes('failed') ? 'bg-rose-600 border-rose-400/30' : 'bg-emerald-600 border-emerald-400/30'}`}>
           {statusMessage}
+        </div>
+      )}
+
+      {otherTabDetected && sessionStorage.getItem('nexus_dismiss_other_tab') !== 'true' && (
+        <div className={`fixed top-0 left-0 right-0 z-[9997] px-4 py-2 flex items-center justify-between gap-4 ${isDarkMode ? 'bg-amber-900/90 text-amber-100 border-b border-amber-600/50' : 'bg-amber-100 text-amber-900 border-b border-amber-400'}`}>
+          <span className="text-xs font-bold">
+            Another tab is running DocuMind Nexus at this address. Using one tab avoids connection issues (e.g. LM Studio) and keeps data in sync.
+          </span>
+          <button
+            type="button"
+            onClick={() => { sessionStorage.setItem('nexus_dismiss_other_tab', 'true'); setOtherTabDetected(false); }}
+            className="flex-shrink-0 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-black uppercase"
+          >
+            Use this tab anyway
+          </button>
         </div>
       )}
 
@@ -729,6 +921,9 @@ const App: React.FC = () => {
         </header>
 
         <div className="flex-1 flex flex-col min-h-0 relative overflow-hidden">
+          {activeTab === ProjectTab.KNOWLEDGE_GRAPH && (
+            <KgLibraryView isDarkMode={isDarkMode} />
+          )}
           {activeTab === ProjectTab.LIBRARY && (
             <LibraryView 
               documents={documents} 
@@ -752,6 +947,7 @@ const App: React.FC = () => {
               onDeepScan={handleDeepScan}
               onNeuralLink={handleNeuralLink}
               onRunAiScan={handleRunAiScan}
+              onFullPipeline={handleFullPipeline}
               onBatchProcess={handleBatchProcess}
               uploading={uploading} 
               nlpRunningDocId={nlpRunningDocId}
@@ -762,17 +958,17 @@ const App: React.FC = () => {
               suppressedCount={0} 
             />
           )}
-          {activeTab === ProjectTab.READER && <ReaderView doc={selectedDoc} onBack={() => setActiveTab(ProjectTab.LIBRARY)} onUpdateDoc={handleUpdateDoc} onRunOcr={runOcr} isDarkMode={isDarkMode} setWikis={setWikis} wikis={wikis} />}
+          {activeTab === ProjectTab.READER && <ReaderView doc={selectedDoc ? (documents.find(d => d.id === selectedDoc.id) ?? selectedDoc) : null} onBack={() => setActiveTab(ProjectTab.LIBRARY)} onUpdateDoc={handleUpdateDoc} onRunOcr={runOcr} isDarkMode={isDarkMode} setWikis={setWikis} wikis={wikis} />}
           {activeTab === ProjectTab.ANALYSIS && <AnalysisDashboard doc={selectedDoc} allDocs={documents} onSelectDoc={setSelectedDoc} onUpdateDoc={handleUpdateDoc} onInitialize={runOcr} onDeepScan={handleDeepScan} isDarkMode={isDarkMode} />}
           {activeTab === ProjectTab.WEB_RESEARCH && <WebResearchView isDarkMode={isDarkMode} />}
-          {activeTab === ProjectTab.CASE_LOGIC && <CaseLogicView logic={caseLogic} setLogic={setCaseLogic} documents={documents} canvasNodes={canvasNodes} canvasLinks={canvasLinks} isDarkMode={isDarkMode} />}
+          {activeTab === ProjectTab.CASE_LOGIC && <CaseLogicView logic={caseLogic} setLogic={setCaseLogic} documents={documents} canvasNodes={canvasNodes} canvasLinks={canvasLinks} ragChunks={ragChunks} setRagChunks={setRagChunks} isDarkMode={isDarkMode} />}
           {activeTab === ProjectTab.PUBLIC_MARKET && <PublicMarketplace bounties={bounties} setBounties={setBounties} isDarkMode={isDarkMode} documents={documents} />}
           {activeTab === ProjectTab.WIKIS && <IntelligenceWiki wikis={wikis} setWikis={setWikis} documents={documents} isDarkMode={isDarkMode} />}
           {activeTab === ProjectTab.ANALYTICS && <AnalyticsView documents={documents} wikis={wikis} isDarkMode={isDarkMode} />}
           {activeTab === ProjectTab.LOCATIONS && <LocationsView documents={documents} isDarkMode={isDarkMode} />}
           {activeTab === ProjectTab.TIMELINE && <TimelineView documents={documents} onUpdateDoc={handleUpdateDoc} isDarkMode={isDarkMode} />}
           {activeTab === ProjectTab.CANVAS && <ForensicCanvas documents={documents} nodes={canvasNodes} setNodes={setCanvasNodes} links={canvasLinks} setLinks={setCanvasLinks} isDarkMode={isDarkMode} />}
-          {activeTab === ProjectTab.SETTINGS && <SettingsView onExport={() => {}} onImport={() => importInputRef.current?.click()} onClearVault={handleClearVault} onSelectKey={() => window.aistudio?.openSelectKey().then(checkKeyStatus)} hasApiKey={hasApiKey} isDarkMode={isDarkMode} toggleDarkMode={() => setIsDarkMode(!isDarkMode)} onForceMirrorSync={bootSystem} />}
+          {activeTab === ProjectTab.SETTINGS && <SettingsView onExport={() => {}} onImport={() => importInputRef.current?.click()} onClearVault={handleClearVault} onSelectKey={() => window.aistudio?.openSelectKey().then(checkKeyStatus)} hasApiKey={hasApiKey} isDarkMode={isDarkMode} toggleDarkMode={() => setIsDarkMode(!isDarkMode)} onForceMirrorSync={bootSystem} systemIssues={systemIssues} onClearSystemIssues={() => setSystemIssues([])} />}
         </div>
       </main>
     </div>

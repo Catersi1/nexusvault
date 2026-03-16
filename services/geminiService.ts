@@ -4,9 +4,18 @@ import { GoogleGenAI, Type, GenerateContentResponse, Modality } from "@google/ge
 import { DocumentData, CaseLogic, CanvasNode, CanvasLink, ForensicWiki } from "../types";
 
 export class GeminiService {
+  /** Whether a Gemini API key is configured (for Run AI pre-flight). */
+  static hasGeminiApiKey(): boolean {
+    const key = process.env.API_KEY;
+    return typeof key === 'string' && key.trim().length > 0;
+  }
+
   private static getAiClient() {
-    // Fresh client instance created per request to ensure latest environment variables/API keys are used.
-    return new GoogleGenAI({ apiKey: process.env.API_KEY });
+    const apiKey = process.env.API_KEY;
+    if (!apiKey || String(apiKey).trim() === '') {
+      throw new Error('API key not set. Add GEMINI_API_KEY to .env and restart the dev server.');
+    }
+    return new GoogleGenAI({ apiKey });
   }
 
   static async extractTextFromPDF(file: File, onProgress?: (percent: number) => void): Promise<{ text: string, previews: string[] }> {
@@ -56,20 +65,46 @@ export class GeminiService {
     }
   }
 
-  /** Extract people and organizations from text (used by OCR and NLP). */
+  /** Common words that are not people/orgs (reduce false positives). */
+  private static readonly ENTITY_STOPWORDS = new Set([
+    'the', 'and', 'for', 'with', 'from', 'this', 'that', 'have', 'has', 'had', 'were', 'been', 'being',
+    'section', 'chapter', 'page', 'document', 'report', 'memo', 'letter', 'date', 'reference', 'subject',
+    'table', 'figure', 'note', 'footnote', 'appendix', 'example', 'number', 'total', 'general', 'other',
+    'first', 'last', 'new', 'same', 'such', 'some', 'each', 'every', 'both', 'most', 'more', 'only',
+    'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december',
+    'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday', 'today', 'yesterday'
+  ]);
+
+  /** Extract people, organizations, and government bodies from text (used by OCR and NLP). */
   static extractPeopleAndOrgs(text: string): { name: string; type: 'Person' | 'Org' }[] {
     if (!text || text.length < 20) return [];
     const entitySet = new Map<string, 'Person' | 'Org'>();
-    const capRun = /(?:^|[.\s])([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,4})(?=[.\s,]|$)/g;
-    const orgSuffix = /\b(Inc\.?|Corp\.?|Ltd\.?|LLC|L\.?L\.?C\.?|Co\.?|Company|Group|Association|Foundation|Institute|Council|Committee|Department|Agency|Corporation)\s*$/i;
-    let m;
+    const normalize = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 60);
+    const isStop = (s: string) => this.ENTITY_STOPWORDS.has(s.toLowerCase()) || /^\d+$/.test(s);
+
+    // 1) Title + capitalized name: "Mr. John Smith", "Dr. Jane Doe", "Prof. X"
+    const titlePattern = /\b(?:Mr\.?|Mrs\.?|Ms\.?|Dr\.?|Prof\.?|Sen\.?|Rep\.?|Gov\.?|Sec\.?|Gen\.?|Col\.?|Lt\.?)\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3})(?=[.\s,]|$)/g;
+    let m: RegExpExecArray | null;
+    while ((m = titlePattern.exec(text)) !== null) {
+      const name = normalize(m[1]);
+      if (name.length >= 4 && !isStop(name.split(/\s+/)[0])) entitySet.set(name, 'Person');
+    }
+
+    // 2) Capitalized runs (2–5 words), prefer longer runs first for disambiguation
+    const capRun = /(?:^|[.\s(])([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,4})(?=[.\s,)\]]|$)/g;
+    const orgSuffix = /\b(Inc\.?|Corp\.?|Ltd\.?|LLC|L\.?L\.?C\.?|Co\.?|Company|Group|Association|Foundation|Institute|Council|Committee|Department|Agency|Corporation|Bureau|Authority|Administration|Office|Division)\s*$/i;
+    const govPrefix = /^(?:Department|Agency|Bureau|Office|Ministry|Committee|Council|Administration|Federal|National)\s+of\s+/i;
     while ((m = capRun.exec(text)) !== null) {
       const raw = m[1].trim();
-      if (raw.length < 3 || raw.length > 60) continue;
-      const name = raw.replace(/\s+/g, ' ').trim();
-      const type: 'Person' | 'Org' = orgSuffix.test(name) || name.split(/\s+/).length === 1 ? 'Org' : 'Person';
+      if (raw.length < 4 || raw.length > 60) continue;
+      const parts = raw.split(/\s+/);
+      if (parts.some(p => isStop(p))) continue;
+      const name = normalize(raw);
+      if (entitySet.has(name)) continue;
+      const type: 'Person' | 'Org' = govPrefix.test(name) || orgSuffix.test(name) || (parts.length === 1 && /[A-Z]/.test(name)) ? 'Org' : 'Person';
       entitySet.set(name, type);
     }
+
     return Array.from(entitySet.entries()).slice(0, 80).map(([name, type]) => ({ name, type }));
   }
 
@@ -98,7 +133,7 @@ export class GeminiService {
     };
   }
 
-  /** Local NLP (no API): entities, dates/timeline, hot words. Same shape as analyzeDocument for drop-in use. Never throws. */
+  /** Local NLP (no API): entities, dates/timeline, hot words, author, publisher. Same shape as analyzeDocument for drop-in use. Never throws. */
   static performLocalNer(filename: string, text: string | undefined | null): {
     suggested_title: string;
     doc_type: string;
@@ -108,6 +143,8 @@ export class GeminiService {
     locations: { name: string; lat: number; lng: number }[];
     timeline: { id?: string; date: string; event: string }[];
     hotWords: { word: string; count: number }[];
+    author?: string;
+    publisher?: string;
   } {
     const safeText = typeof text === 'string' ? text : '';
     if (!safeText || safeText.length < 10) {
@@ -119,7 +156,9 @@ export class GeminiService {
         entities: [],
         locations: [],
         timeline: [],
-        hotWords: []
+        hotWords: [],
+        author: undefined,
+        publisher: undefined
       };
     }
     let hotWords: { word: string; count: number }[] = [];
@@ -140,12 +179,13 @@ export class GeminiService {
     }
 
     const timeline: { id: string; date: string; event: string }[] = [];
-    const datePatterns = [
-      { re: /\b(\d{4}-\d{2}-\d{2})\b[:\s,]*([^.\n]{5,200})/g, norm: (d: string) => d },
-      { re: /\b(\d{1,2}\/\d{1,2}\/\d{2,4})\b[:\s,]*([^.\n]{5,200})/g, norm: (d: string) => d },
-      { re: /\b((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4})\b[:\s,]*([^.\n]{5,200})/gi, norm: (d: string) => d.trim() },
-      { re: /\b(\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4})\b[:\s,]*([^.\n]{5,200})/gi, norm: (d: string) => d.trim() },
-      { re: /\b(\d{4})\b[:\s,]+([^.\n]{8,200})/g, norm: (d: string) => `${d}-01-01` }
+    const datePatterns: { re: RegExp; norm: (d: string) => string }[] = [
+      { re: /\b(\d{4}-\d{2}-\d{2})\b[:\s\-–—]*([^.\n]{5,200})/g, norm: (d) => d },
+      { re: /\b(\d{1,2}\/\d{1,2}\/\d{2,4})\b[:\s\-–—]*([^.\n]{5,200})/g, norm: (d) => d },
+      { re: /\b((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4})\b[:\s\-–—]*([^.\n]{5,200})/gi, norm: (d) => d.trim() },
+      { re: /\b(\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4})\b[:\s\-–—]*([^.\n]{5,200})/gi, norm: (d) => d.trim() },
+      { re: /\b(\d{4})\b[:\s\-–—]+([^.\n]{8,200})/g, norm: (d) => `${d}-01-01` },
+      { re: /\b(Q[1-4]\s*\d{4})\b[:\s\-–—]*([^.\n]{8,200})/gi, norm: (d) => { const parts = d.trim().split(/\s+/); const y = parts[1] ?? ''; const q = (parts[0] ?? '').toUpperCase().slice(0, 2); return q === 'Q1' ? `${y}-01-01` : q === 'Q2' ? `${y}-04-01` : q === 'Q3' ? `${y}-07-01` : q === 'Q4' ? `${y}-10-01` : `${y}-01-01`; } },
     ];
     const seen = new Set<string>();
     let m: RegExpExecArray | null;
@@ -153,10 +193,11 @@ export class GeminiService {
       re.lastIndex = 0;
       try {
         while ((m = re.exec(safeText)) !== null) {
-          const date = norm(m[1].trim());
-          const event = m[2].trim().replace(/\s+/g, " ").slice(0, 200);
-          const key = `${date}|${event.slice(0, 40)}`;
-          if (!seen.has(key) && event.length >= 5) {
+          const date = norm((m[1] ?? '').trim());
+          const event = (m[3] ?? m[2] ?? '').trim().replace(/\s+/g, " ").slice(0, 200);
+          if (!event || event.length < 5) continue;
+          const key = `${date}|${event.slice(0, 50)}`;
+          if (!seen.has(key)) {
             seen.add(key);
             timeline.push({ id: `local-${Date.now()}-${timeline.length}`, date, event });
           }
@@ -165,20 +206,57 @@ export class GeminiService {
         // skip this pattern on error
       }
     }
+    // Event-like phrases without explicit date
+    const eventPhrases = /(?:key\s+event|notable\s+development|agreed\s+that|announced\s+that|reported\s+that|stated\s+that|decided\s+to|signed\s+(?:a|the)|occurred\s+on)[:\s]*([^.\n]{10,180})/gi;
+    while ((m = eventPhrases.exec(safeText)) !== null) {
+      const event = m[1].trim().replace(/\s+/g, " ").slice(0, 200);
+      const key = `event|${event.slice(0, 50)}`;
+      if (!seen.has(key) && event.length >= 10) {
+        seen.add(key);
+        timeline.push({ id: `local-${Date.now()}-${timeline.length}`, date: '', event });
+      }
+    }
 
     const locations = this.extractLocationNames(safeText).map(name => ({ name, lat: 0, lng: 0 }));
+    const { author, publisher } = this.extractAuthorAndPublisher(safeText);
 
-    const summary = safeText.slice(0, 500).replace(/\s+/g, " ").trim();
+    const firstSentence = safeText.replace(/\s+/g, " ").trim().split(/[.!?]+/).filter(Boolean)[0]?.slice(0, 300) ?? safeText.slice(0, 300);
+    const summaryLine = firstSentence ? `${firstSentence}${firstSentence.length >= 300 ? '…' : ''}` : '(No extractable summary.)';
     return {
       suggested_title: filename || 'Document',
       doc_type: "Forensic Unit",
-      ai_context: `Local NLP extraction (no AI): entities ${entities.length}, locations ${locations.length}, dates ${timeline.length}, keywords ${hotWords.length}. Preview: ${summary}…`,
+      ai_context: `Local extraction: ${entities.length} entities, ${locations.length} locations, ${timeline.length} events, ${hotWords.length} keywords. Summary: ${summaryLine}`,
       full_ocr_text: safeText,
       entities,
       locations,
       timeline,
-      hotWords
+      hotWords,
+      author,
+      publisher
     };
+  }
+
+  /** Extract author and publisher from document text (first ~2500 chars). Looks for common patterns. */
+  static extractAuthorAndPublisher(text: string): { author?: string; publisher?: string } {
+    const head = (text || '').slice(0, 2500).replace(/\r\n/g, '\n');
+    let author: string | undefined;
+    let publisher: string | undefined;
+    const trim = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 120);
+    const patterns = [
+      { re: /(?:^|\n)\s*author\s*[:\-]\s*([^\n]{2,100})/gi, set: (v: string) => { if (!author) author = trim(v); } },
+      { re: /(?:^|\n)\s*by\s+([A-Z][A-Za-z\s\-'.]{2,80})(?=\s*[.\n]|$)/g, set: (v: string) => { if (!author) author = trim(v); } },
+      { re: /(?:^|\n)\s*written\s+by\s*[:\-]?\s*([^\n]{2,100})/gi, set: (v: string) => { if (!author) author = trim(v); } },
+      { re: /(?:^|\n)\s*prepared\s+by\s*[:\-]?\s*([^\n]{2,100})/gi, set: (v: string) => { if (!author) author = trim(v); } },
+      { re: /(?:^|\n)\s*publisher\s*[:\-]\s*([^\n]{2,100})/gi, set: (v: string) => { if (!publisher) publisher = trim(v); } },
+      { re: /(?:^|\n)\s*published\s+by\s*[:\-]?\s*([^\n]{2,100})/gi, set: (v: string) => { if (!publisher) publisher = trim(v); } },
+      { re: /©\s*\d{4}\s+([A-Za-z0-9\s,&.\-']{2,80})(?=\s*[.\n]|$)/g, set: (v: string) => { if (!publisher) publisher = trim(v); } },
+    ];
+    for (const { re, set } of patterns) {
+      re.lastIndex = 0;
+      const m = re.exec(head);
+      if (m?.[1]) set(m[1]);
+    }
+    return { author, publisher };
   }
 
   /** Extract candidate place/location names from text (no API). */
@@ -195,24 +273,27 @@ export class GeminiService {
     };
     const out: string[] = [];
     const patterns = [
-      /\b(?:in|at|from)\s+([A-Z][A-Za-z\s\-']{2,50}?)(?=\s*[.,;)\]\n]|$)/g,
-      /\b([A-Z][A-Za-z\s\-']+),\s*(?:[A-Z][A-Za-z\s\-']+|(?:USA|UK|US|U\.S\.|U\.K\.))(?=\s*[.,;)\]\n]|$)/g,
-      /\b(?:City|State|County|Province|Republic)\s+of\s+([A-Z][A-Za-z\s\-']{2,50}?)(?=\s*[.,;)\]\n]|$)/gi,
-      /\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)\s+(?:Street|St|Avenue|Ave|Boulevard|Blvd|Road|Rd|Drive|Dr|Lane|Ln|Place|Pl)\b/g,
+      /\b(?:in|at|from|near|nearby|outside)\s+([A-Z][A-Za-z\s\-']{2,50}?)(?=\s*[.,;)\]\n]|$)/g,
+      /\b([A-Z][A-Za-z\s\-']+),\s*(?:[A-Z][A-Za-z\s\-']+|(?:USA|UK|US|U\.S\.|U\.K\.|California|Texas|New York|Florida|etc\.?))(?=\s*[.,;)\]\n]|$)/g,
+      /\b(?:City|State|County|Province|Republic|District|Region)\s+of\s+([A-Z][A-Za-z\s\-']{2,50}?)(?=\s*[.,;)\]\n]|$)/gi,
+      /\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)\s+(?:Street|St|Avenue|Ave|Boulevard|Blvd|Road|Rd|Drive|Dr|Lane|Ln|Place|Pl|Square|Sq|Park|Highway|Hwy)\b/g,
+      /\b((?:[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)\s+County)(?=\s*[.,;)\]\n]|$)/gi,
+      /\b(?:Washington|London|Paris|Berlin|Tokyo|Moscow|Beijing|New York|Los Angeles|Chicago|Houston|San Francisco|Boston|Philadelphia|Phoenix|Seattle)\b/g,
     ];
     for (const re of patterns) {
       re.lastIndex = 0;
       let m: RegExpExecArray | null;
       try {
         while ((m = re.exec(text)) !== null) {
-          const name = add(m[1].trim());
+          const raw = m[1] != null ? m[1].trim() : m[0].trim();
+          const name = add(raw);
           if (name) out.push(name);
         }
       } catch {
         // skip
       }
     }
-    return out.slice(0, 30);
+    return out.slice(0, 40);
   }
 
   /** Geocode place names via OpenStreetMap Nominatim (free, no key). Respects 1 req/sec; returns locations with lat/lng or 0,0. */
@@ -244,7 +325,7 @@ export class GeminiService {
 
   static async analyzeDocument(filename: string, text: string, previews: string[] = []): Promise<any> {
     const ai = this.getAiClient();
-    const parts: any[] = [{ text: `TASK: Forensic Extraction for unit: "${filename}". Text: ${text.substring(0, 8000)}` }];
+    const parts: any[] = [{ text: `TASK: Forensic document analysis. Extract: (1) ai_context: 2-4 sentence summary of what the document is about, key parties, and main findings or events. (2) suggested_title, doc_type, author (document author if identifiable), publisher (publishing organization or imprint if identifiable), entities (people, organizations), locations, timeline (date + event), hotWords. Unit: "${filename}". Text: ${text.substring(0, 8000)}` }];
     previews.slice(0, 5).forEach(data => {
       parts.push({ inlineData: { mimeType: "image/jpeg", data: data.split(',')[1] } });
     });
@@ -261,6 +342,8 @@ export class GeminiService {
             doc_type: { type: Type.STRING },
             ai_context: { type: Type.STRING },
             full_ocr_text: { type: Type.STRING },
+            author: { type: Type.STRING },
+            publisher: { type: Type.STRING },
             entities: { type: Type.ARRAY, items: { type: Type.OBJECT, properties: { name: { type: Type.STRING }, type: { type: Type.STRING } } } },
             hotWords: { type: Type.ARRAY, items: { type: Type.OBJECT, properties: { word: { type: Type.STRING }, count: { type: Type.NUMBER } } } },
             locations: { type: Type.ARRAY, items: { type: Type.OBJECT, properties: { name: { type: Type.STRING }, lat: { type: Type.NUMBER }, lng: { type: Type.NUMBER } } } },
@@ -447,13 +530,17 @@ export class GeminiService {
     return JSON.parse(response.text || '{}');
   }
 
-  static async generateAiHypothesis(documents: DocumentData[], logic: CaseLogic, canvasNodes: CanvasNode[], canvasLinks: CanvasLink[]): Promise<string> {
+  static async generateAiHypothesis(documents: DocumentData[], logic: CaseLogic, canvasNodes: CanvasNode[], canvasLinks: CanvasLink[], ragContext?: string): Promise<string> {
     const ai = this.getAiClient();
-    const prompt = `Synthesize master hypothesis.\nDATA: ${documents.map(d => `[${d.title}]: ${d.aiContext}`).join('\n')}`;
+    const docBlock = documents.map(d => `[${d.title}]: ${d.aiContext}`).join('\n');
+    const ragBlock = ragContext?.trim()
+      ? `\n\nUse the following case-logic definitions and context when synthesizing. Do not contradict them.\n---\n${ragContext}\n---\n\n`
+      : '';
+    const prompt = `You are a forensic analyst. Synthesize a single master hypothesis (2-5 sentences) that is consistent with the case logic context below (if any) and the document summaries. Be concise and factual.${ragBlock}\nDocument summaries:\n${docBlock}\n\nMaster hypothesis:`;
     const response = await ai.models.generateContent({
       model: "gemini-3-pro-preview",
       contents: prompt,
-      config: { thinkingConfig: { thinkingBudget: 15000 } } 
+      config: { thinkingConfig: { thinkingBudget: 15000 } }
     });
     return response.text || "Inconclusive results.";
   }

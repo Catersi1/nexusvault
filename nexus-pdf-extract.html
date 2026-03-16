@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Nexus — PDF Extract</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 640px;
+      margin: 0 auto;
+      padding: 24px;
+      background: #0f172a;
+      color: #e2e8f0;
+      min-height: 100vh;
+    }
+    h1 { font-size: 1.5rem; margin-bottom: 24px; color: #f8fafc; }
+    .card {
+      background: #1e293b;
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 16px;
+      border: 1px solid #334155;
+    }
+    label { display: block; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #94a3b8; margin-bottom: 6px; }
+    input[type="text"], input[type="file"] {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #0f172a;
+      color: #e2e8f0;
+      font-size: 14px;
+    }
+    input[type="file"] { padding: 12px; cursor: pointer; }
+    button {
+      padding: 10px 18px;
+      border-radius: 8px;
+      border: none;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      transition: opacity 0.2s;
+    }
+    button:hover { opacity: 0.9; }
+    .btn-primary { background: #6366f1; color: white; }
+    .btn-ghost { background: #334155; color: #e2e8f0; }
+    .btn-sm { padding: 6px 12px; font-size: 12px; }
+    #settings-toggle { position: absolute; top: 24px; right: 24px; }
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.6);
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 20px;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal {
+      background: #1e293b;
+      border-radius: 16px;
+      padding: 24px;
+      width: 100%;
+      max-width: 420px;
+      border: 1px solid #334155;
+    }
+    .modal h2 { margin: 0 0 16px; font-size: 1.125rem; }
+    .modal-actions { display: flex; gap: 10px; margin-top: 16px; }
+    .modal-actions button { flex: 1; }
+    .status { font-size: 12px; color: #94a3b8; margin-top: 8px; }
+    .status.error { color: #f87171; }
+    .status.success { color: #4ade80; }
+    pre { background: #0f172a; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 12px; max-height: 200px; overflow-y: auto; }
+  </style>
+</head>
+<body>
+
+  <button type="button" id="settings-toggle" class="btn-ghost btn-sm">Settings</button>
+  <h1>Nexus PDF Extract</h1>
+
+  <!-- SECTION 1: Settings UI -->
+  <div class="card">
+    <label>Local API URL</label>
+    <input type="text" id="api-url" placeholder="http://localhost:1234/v1" value="">
+    <p class="status" id="api-status"></p>
+  </div>
+
+  <!-- Settings modal -->
+  <div class="modal-overlay" id="settings-modal">
+    <div class="modal">
+      <h2>Settings</h2>
+      <label>Local API URL (LM Studio)</label>
+      <input type="text" id="api-url-modal" placeholder="http://localhost:1234/v1">
+      <p class="status" id="api-status-modal"></p>
+      <div class="modal-actions">
+        <button type="button" id="settings-cancel" class="btn-ghost">Cancel</button>
+        <button type="button" id="settings-save" class="btn-primary">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SECTION 2 & 3: Upload + Extract -->
+  <div class="card">
+    <label>PDF file</label>
+    <input type="file" id="pdf-input" accept=".pdf">
+    <label style="margin-top: 12px;">Page number (1-based)</label>
+    <input type="text" id="page-num" value="1" placeholder="1">
+    <div style="margin-top: 16px; display: flex; gap: 10px;">
+      <button type="button" id="extract-btn" class="btn-primary" disabled>Extract with vision API</button>
+    </div>
+    <p class="status" id="extract-status"></p>
+    <pre id="extract-output" style="display: none;"></pre>
+  </div>
+
+  <!-- PDF.js from CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>
+    if (typeof pdfjsLib !== 'undefined') {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    // --- STORAGE KEY ---
+    const API_URL_KEY = 'nexus_local_api_url';
+    const DEFAULT_API_URL = 'http://localhost:1234/v1';
+
+    function getApiUrl() {
+      return localStorage.getItem(API_URL_KEY) || DEFAULT_API_URL;
+    }
+    function setApiUrl(url) {
+      const val = (url || '').trim() || DEFAULT_API_URL;
+      localStorage.setItem(API_URL_KEY, val);
+      return val;
+    }
+
+    // --- 1. SETTINGS UI ---
+    const apiUrlInput = document.getElementById('api-url');
+    const apiStatus = document.getElementById('api-status');
+    const modal = document.getElementById('settings-modal');
+    const apiUrlModal = document.getElementById('api-url-modal');
+    const apiStatusModal = document.getElementById('api-status-modal');
+
+    function syncInputsFromStorage() {
+      const url = getApiUrl();
+      apiUrlInput.value = url;
+      apiUrlModal.value = url;
+      apiStatus.textContent = 'Using: ' + url;
+      apiStatusModal.textContent = '';
+    }
+    syncInputsFromStorage();
+
+    document.getElementById('settings-toggle').addEventListener('click', function () {
+      apiUrlModal.value = getApiUrl();
+      apiStatusModal.textContent = '';
+      modal.classList.add('open');
+    });
+    document.getElementById('settings-cancel').addEventListener('click', function () {
+      modal.classList.remove('open');
+    });
+    document.getElementById('settings-save').addEventListener('click', function () {
+      const url = apiUrlModal.value.trim() || DEFAULT_API_URL;
+      setApiUrl(url);
+      syncInputsFromStorage();
+      apiStatusModal.textContent = 'Saved.';
+      apiStatusModal.classList.remove('error');
+      apiStatusModal.classList.add('success');
+      setTimeout(function () { modal.classList.remove('open'); }, 400);
+    });
+
+    // --- 2. PDF TO BASE64 (one page → JPEG → Base64) ---
+    /**
+     * Renders a single PDF page to a JPEG image and returns its Base64 data URL.
+     * @param {File} pdfFile - The PDF file from an input[type=file]
+     * @param {number} pageNumber - 1-based page index
+     * @param {number} [scale=2] - Scale for sharpness (higher = larger image)
+     * @param {number} [jpegQuality=0.92] - JPEG quality 0–1
+     * @returns {Promise<string>} Base64 string (data:image/jpeg;base64,...)
+     */
+    async function pdfPageToBase64(pdfFile, pageNumber, scale, jpegQuality) {
+      if (!pdfFile || !pdfFile.name.toLowerCase().endsWith('.pdf')) {
+        throw new Error('Please provide a PDF file.');
+      }
+      if (typeof pdfjsLib === 'undefined') {
+        throw new Error('PDF.js not loaded.');
+      }
+      scale = scale || 2;
+      jpegQuality = jpegQuality == null ? 0.92 : jpegQuality;
+      const arrayBuffer = await pdfFile.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      const numPages = pdf.numPages;
+      const page = await pdf.getPage(Math.min(Math.max(1, pageNumber), numPages));
+      const viewport = page.getViewport({ scale: scale });
+      const canvas = document.createElement('canvas');
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      const ctx = canvas.getContext('2d');
+      await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+      page.cleanup();
+      const dataUrl = canvas.toDataURL('image/jpeg', jpegQuality);
+      return dataUrl;
+    }
+
+    // --- 3. EXTRACTION API CALL (OpenAI-compatible vision) ---
+    /**
+     * Sends the Base64 image to the local vision API and returns the extracted text.
+     * @param {string} base64DataUrl - From pdfPageToBase64 (data:image/jpeg;base64,...)
+     * @returns {Promise<string>} The model's text response
+     */
+    async function extractWithVisionApi(base64DataUrl) {
+      const baseUrl = getApiUrl().replace(/\/$/, '');
+      const chatUrl = baseUrl + '/chat/completions';
+      const payload = {
+        model: 'local-model',
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'Extract all text and data from this document layout perfectly.' },
+              { type: 'image_url', image_url: { url: base64DataUrl } }
+            ]
+          }
+        ],
+        temperature: 0.1,
+        max_tokens: 4096
+      };
+      const res = await fetch(chatUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error('API error ' + res.status + ': ' + errText);
+      }
+      const data = await res.json();
+      const text = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+      if (text != null) {
+        console.log('Nexus extraction result:', text);
+        return typeof text === 'string' ? text : JSON.stringify(text);
+      }
+      throw new Error('No content in API response: ' + JSON.stringify(data));
+    }
+
+    // --- WIRE UP UPLOAD + EXTRACT BUTTON ---
+    const pdfInput = document.getElementById('pdf-input');
+    const pageNumInput = document.getElementById('page-num');
+    const extractBtn = document.getElementById('extract-btn');
+    const extractStatus = document.getElementById('extract-status');
+    const extractOutput = document.getElementById('extract-output');
+
+    pdfInput.addEventListener('change', function () {
+      extractBtn.disabled = !pdfInput.files || pdfInput.files.length === 0;
+    });
+
+    extractBtn.addEventListener('click', async function () {
+      const file = pdfInput.files && pdfInput.files[0];
+      if (!file) {
+        extractStatus.textContent = 'Choose a PDF first.';
+        extractStatus.classList.add('error');
+        return;
+      }
+      const pageNum = parseInt(pageNumInput.value, 10) || 1;
+      extractBtn.disabled = true;
+      extractStatus.textContent = 'Rendering page to image…';
+      extractStatus.classList.remove('error', 'success');
+      extractOutput.style.display = 'none';
+      try {
+        const base64 = await pdfPageToBase64(file, pageNum);
+        extractStatus.textContent = 'Calling vision API…';
+        const text = await extractWithVisionApi(base64);
+        extractStatus.textContent = 'Done. Check console for full text.';
+        extractStatus.classList.add('success');
+        extractOutput.textContent = text;
+        extractOutput.style.display = 'block';
+      } catch (e) {
+        extractStatus.textContent = e.message || 'Extraction failed.';
+        extractStatus.classList.add('error');
+        console.error('Nexus extract error:', e);
+      } finally {
+        extractBtn.disabled = false;
+      }
+    });
+  </script>
+
+</body>
+</html>

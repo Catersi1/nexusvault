@@ -8,7 +8,7 @@ const OLLAMA_BASE = 'http://127.0.0.1:11434';
 export const LLM_PROVIDER_KEY = 'nexus_llm_provider';
 export const OLLAMA_MODEL_KEY = 'nexus_ollama_model';
 
-export type LLMProvider = 'gemini' | 'ollama';
+export type LLMProvider = 'gemini' | 'ollama' | 'lmstudio';
 export type OllamaModel = { name: string; modified?: string };
 
 export function getLLMProvider(): LLMProvider {
@@ -100,9 +100,13 @@ JSON:`;
 /** Generate AI hypothesis for case logic using local model. */
 export async function generateAiHypothesisOllama(
   model: string,
-  documentSummaries: string[]
+  documentSummaries: string[],
+  ragContext?: string
 ): Promise<string> {
-  const prompt = `You are a forensic analyst. Synthesize a single master hypothesis (2-5 sentences) based only on these document summaries. Be concise and factual.
+  const ragBlock = ragContext?.trim()
+    ? `Use the following case-logic definitions and context. Do not contradict them.\n---\n${ragContext}\n---\n\n`
+    : '';
+  const prompt = `You are a forensic analyst. Synthesize a single master hypothesis (2-5 sentences) based on the document summaries below. Be concise and factual.${ragBlock}
 
 Summaries:
 ${documentSummaries.join('\n\n')}
@@ -121,6 +125,8 @@ export async function analyzeDocumentOllama(
   doc_type?: string;
   ai_context?: string;
   full_ocr_text?: string;
+  author?: string;
+  publisher?: string;
   entities?: { name: string; type: string }[];
   hotWords?: { word: string; count: number }[];
   locations?: { name: string; lat?: number; lng?: number }[];
@@ -132,6 +138,8 @@ export async function analyzeDocumentOllama(
 - doc_type: string (e.g. "Report", "Memo", "Forensic Unit")
 - ai_context: string (2-4 sentence summary)
 - full_ocr_text: string (you may use "Same as input" if no change)
+- author: string (document author if identifiable; empty string if not)
+- publisher: string (publishing organization or imprint if identifiable; empty string if not)
 - entities: array of { "name": string, "type": "Person"|"Organization"|"Location"|"Other" }
 - hotWords: array of { "word": string, "count": number } (5-10 key terms)
 - locations: array of { "name": string, "lat": 0, "lng": 0 } (place names; use 0,0 if unknown)
@@ -152,6 +160,8 @@ JSON:`;
       doc_type: parsed.doc_type ?? 'Forensic Unit',
       ai_context: parsed.ai_context ?? '',
       full_ocr_text: parsed.full_ocr_text ?? text,
+      author: typeof parsed.author === 'string' ? parsed.author.trim() || undefined : undefined,
+      publisher: typeof parsed.publisher === 'string' ? parsed.publisher.trim() || undefined : undefined,
       entities: Array.isArray(parsed.entities) ? parsed.entities : [],
       hotWords: Array.isArray(parsed.hotWords) ? parsed.hotWords : [],
       locations: Array.isArray(parsed.locations) ? parsed.locations : [],

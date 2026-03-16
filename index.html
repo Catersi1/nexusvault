@@ -50,6 +50,14 @@
       <p class="text-xs text-slate-500 mt-2">If this doesn’t change, run <code class="bg-slate-800 px-2 py-1 rounded">npm run dev</code> and open <code class="bg-slate-800 px-2 py-1 rounded">http://localhost:3000</code></p>
     </div>
   </div>
+  <script>
+    (function() {
+      if (window.location.protocol === 'file:') {
+        var root = document.getElementById('root');
+        root.innerHTML = '<div class="text-center p-8 max-w-lg"><h1 class="text-lg font-black text-white uppercase tracking-widest mb-4">Use the dev server</h1><p class="text-slate-400 text-sm mb-6">This app cannot run by opening the HTML file directly. In a terminal run:</p><pre class="bg-slate-800 text-left p-4 rounded-lg text-indigo-300 text-xs overflow-x-auto mb-4">npm run dev</pre><p class="text-slate-500 text-xs">Then open <strong class="text-white">http://localhost:3000</strong> in your browser.</p></div>';
+      }
+    })();
+  </script>
 <script type="module" src="/index.tsx"></script>
 </body>
 </html>

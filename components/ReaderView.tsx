@@ -3,10 +3,96 @@ import React, { useState, useRef, useEffect } from 'react';
 import { 
   FileText, ArrowLeft, BookOpen, User, Globe, Building, Fingerprint, 
   Plus, CheckCircle2, Info, ListCheck, Milestone, MapPin, Search, FileSearch, Menu, X,
-  ShieldCheck, Zap, Hash, Database, Trash2, Save, ScanLine, Loader2, Calendar, Pencil, ZoomIn, ZoomOut
+  ShieldCheck, Zap, Hash, Database, Trash2, Save, ScanLine, Loader2, Calendar, Pencil, ZoomIn, ZoomOut, Cpu, AlertTriangle
 } from 'lucide-react';
 import { DocumentData, ManualSignal, InformationBit, InfoBitType, PoliticalLean, PriorConvictions, ForensicWiki, TimelineEvent } from '../types';
 import { GeminiService } from '../services/geminiService';
+import {
+  extractStructuredData,
+  isWebGPUAvailable,
+  type ExtractedStructuredData,
+  type InitProgressReport,
+} from '../services/llmService';
+
+function OfflineLlmResultView({ data, isDarkMode }: { data: ExtractedStructuredData; isDarkMode: boolean }) {
+  const { summary, entities, keyFacts, structuredFields, tables, rawInsights, raw } = data;
+  const entitiesRecord = entities && !Array.isArray(entities) ? entities as Record<string, string[]> : null;
+  const entitiesList = Array.isArray(entities) ? entities as { name: string; type: string }[] : null;
+  const hasEntities = entitiesRecord ? Object.values(entitiesRecord).some(arr => arr?.length > 0) : (entitiesList?.length ?? 0) > 0;
+  const hasStructured = summary || hasEntities || (keyFacts && keyFacts.length > 0) || (structuredFields && Object.keys(structuredFields).length > 0) || (tables && tables.length > 0) || rawInsights;
+  return (
+    <div className="space-y-4 text-sm">
+      {summary && (
+        <div>
+          <p className="text-[9px] font-black uppercase text-slate-500 mb-1">Summary</p>
+          <p className={isDarkMode ? 'text-slate-300' : 'text-slate-700'}>{summary}</p>
+        </div>
+      )}
+      {entitiesRecord && Object.entries(entitiesRecord).map(([type, arr]) => (arr?.length ? (
+        <div key={type}>
+          <p className="text-[9px] font-black uppercase text-slate-500 mb-1">{type}</p>
+          <div className="flex flex-wrap gap-2">
+            {arr.map((name, i) => (
+              <span key={i} className={`px-2 py-1 rounded-lg text-[10px] font-bold ${isDarkMode ? 'bg-slate-800 text-slate-200' : 'bg-slate-100 text-slate-800'}`}>
+                {name}
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : null))}
+      {entitiesList && entitiesList.length > 0 && (
+        <div>
+          <p className="text-[9px] font-black uppercase text-slate-500 mb-1">Entities</p>
+          <div className="flex flex-wrap gap-2">
+            {entitiesList.map((e, i) => (
+              <span key={i} className={`px-2 py-1 rounded-lg text-[10px] font-bold ${isDarkMode ? 'bg-slate-800 text-slate-200' : 'bg-slate-100 text-slate-800'}`}>
+                {e.name} <span className="text-slate-500">({e.type})</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+      {keyFacts && keyFacts.length > 0 && (
+        <div>
+          <p className="text-[9px] font-black uppercase text-slate-500 mb-1">Key facts</p>
+          <ul className="list-disc list-inside space-y-1 text-slate-600 dark:text-slate-400">
+            {keyFacts.map((f, i) => <li key={i}>{f}</li>)}
+          </ul>
+        </div>
+      )}
+      {structuredFields && Object.keys(structuredFields).length > 0 && (
+        <div>
+          <p className="text-[9px] font-black uppercase text-slate-500 mb-1">Structured fields</p>
+          <pre className={`p-3 rounded-xl text-[10px] overflow-x-auto ${isDarkMode ? 'bg-slate-950 text-slate-300' : 'bg-slate-50 text-slate-700'}`}>
+            {JSON.stringify(structuredFields, null, 2)}
+          </pre>
+        </div>
+      )}
+      {tables && tables.length > 0 && (
+        <div>
+          <p className="text-[9px] font-black uppercase text-slate-500 mb-1">Tables</p>
+          <pre className={`p-3 rounded-xl text-[10px] overflow-x-auto ${isDarkMode ? 'bg-slate-950 text-slate-300' : 'bg-slate-50 text-slate-700'}`}>
+            {JSON.stringify(tables, null, 2)}
+          </pre>
+        </div>
+      )}
+      {rawInsights && (
+        <div>
+          <p className="text-[9px] font-black uppercase text-slate-500 mb-1">Raw insights</p>
+          <p className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>{rawInsights}</p>
+        </div>
+      )}
+      {!hasStructured && raw && (
+        <div className="space-y-2">
+          {raw.startsWith('Error:') || raw.toLowerCase().includes('failed') ? (
+            <p className="text-[9px] font-black uppercase text-rose-500">Offline LLM error</p>
+          ) : null}
+          <pre className={`p-3 rounded-xl text-[10px] overflow-x-auto whitespace-pre-wrap ${isDarkMode ? 'bg-slate-950 text-slate-300' : 'bg-slate-50 text-slate-700'}`}>{raw}</pre>
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface Props {
   doc: DocumentData | null;
@@ -20,7 +106,7 @@ interface Props {
 
 const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDarkMode, wikis, setWikis }) => {
   const [viewMode, setViewMode] = useState<'source' | 'transcript'>('transcript');
-  const [sidebarMode, setSidebarMode] = useState<'pages' | 'signals' | 'intel' | 'events'>('pages');
+  const [sidebarMode, setSidebarMode] = useState<'pages' | 'signals' | 'intel' | 'events' | 'locations'>('pages');
   const [showSidebar, setShowSidebar] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -31,8 +117,15 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
   const [editingSignalId, setEditingSignalId] = useState<string | null>(null);
   const [editSignalDraft, setEditSignalDraft] = useState<{ value: string; category: ManualSignal['category'] }>({ value: '', category: 'Person' });
   const [docZoom, setDocZoom] = useState(100); // 75–200
+  const [offlineLlmLoading, setOfflineLlmLoading] = useState(false);
+  const [offlineLlmProgress, setOfflineLlmProgress] = useState<InitProgressReport | null>(null);
+  const [offlineLlmResult, setOfflineLlmResult] = useState<ExtractedStructuredData | null>(null);
+  const [webGpuAvailable, setWebGpuAvailable] = useState<boolean | null>(null);
 
   useEffect(() => { setEditingSignalId(null); }, [doc?.id]);
+  useEffect(() => {
+    isWebGPUAvailable().then(setWebGpuAvailable);
+  }, []);
 
   const zoomIn = () => setDocZoom(z => Math.min(200, z + 25));
   const zoomOut = () => setDocZoom(z => Math.max(75, z - 25));
@@ -127,7 +220,34 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
     onUpdateDoc({ ...doc, timeline: currentTimeline.filter(e => e.id !== id) });
   };
 
+  const handleOfflineLlmAnalyze = async () => {
+    if (!doc?.textContent?.trim() || webGpuAvailable === false) return;
+    setOfflineLlmLoading(true);
+    setOfflineLlmProgress(null);
+    setOfflineLlmResult(null);
+    try {
+      const result = await extractStructuredData(doc.textContent, {
+        temperature: 0.1,
+        maxTokens: 1024,
+        onProgress: setOfflineLlmProgress,
+      });
+      setOfflineLlmResult(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setOfflineLlmResult({ raw: `Error: ${msg}. Check WebGPU, model download, or try again.` });
+    } finally {
+      setOfflineLlmLoading(false);
+      setOfflineLlmProgress(null);
+    }
+  };
+
   const sortedTimeline = (doc.timeline ?? []).slice().sort((a, b) => (new Date(a.date).getTime() || 0) - (new Date(b.date).getTime() || 0));
+
+  const readerLocationsCombined = React.useMemo(() => {
+    const extracted = (doc.locations ?? []).map(loc => ({ name: loc.name, lat: loc.lat, lng: loc.lng, source: 'extracted' as const }));
+    const tagged = (doc.manualSignals ?? []).filter(s => s.category === 'Location').map(s => ({ name: s.value, lat: 0, lng: 0, source: 'tagged' as const }));
+    return [...extracted, ...tagged];
+  }, [doc.locations, doc.manualSignals]);
 
   return (
     <div className={`h-full flex flex-col transition-colors overflow-hidden ${isDarkMode ? 'bg-slate-950 text-white' : 'bg-white text-slate-900'}`}>
@@ -138,6 +258,11 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
           <div className="min-w-0">
             <h2 className="text-[10px] font-black uppercase truncate max-w-[150px]">{doc.title}</h2>
             <p className="text-[7px] font-bold text-slate-500 uppercase">Category: {doc.docCategory || 'Unclassified'}</p>
+            {(doc.author || doc.publisher) && (
+              <p className="text-[7px] font-bold text-slate-400 dark:text-slate-500 mt-0.5">
+                {[doc.author && `Author: ${doc.author}`, doc.publisher && `Publisher: ${doc.publisher}`].filter(Boolean).join(' · ')}
+              </p>
+            )}
           </div>
         </div>
 
@@ -155,6 +280,23 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
                <span className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[9px] font-black uppercase border border-emerald-500/20">
                  <CheckCircle2 size={14} /> OCR complete
                </span>
+             )
+           )}
+           {doc.status === 'complete' && doc.textContent?.trim() && (
+             webGpuAvailable === false ? (
+               <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 text-[8px] font-bold" title="WebGPU required for offline LLM. Use Chrome/Edge with GPU or try @xenova/transformers for classical NER.">
+                 <AlertTriangle size={12} /> No WebGPU
+               </div>
+             ) : (
+               <button
+                 onClick={handleOfflineLlmAnalyze}
+                 disabled={offlineLlmLoading}
+                 className="flex items-center gap-1.5 px-3 py-2 bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white rounded-lg text-[9px] font-black uppercase tracking-widest shadow-md transition-all"
+                 title="3B fully abliterated — zero refusals. NER and structured extraction in-browser (offline after first load)."
+               >
+                 {offlineLlmLoading ? <Loader2 size={14} className="animate-spin" /> : <Cpu size={14} />}
+                 Offline LLM (3B Fully Abliterated — Zero Refusals)
+               </button>
              )
            )}
            <div className={`flex p-1 rounded-xl border ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
@@ -181,6 +323,7 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
              <button onClick={() => setSidebarMode('signals')} className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'signals' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}>Signals</button>
              <button onClick={() => setSidebarMode('intel')} className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'intel' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}>Intel</button>
              <button onClick={() => setSidebarMode('events')} className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'events' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}>Events</button>
+             <button onClick={() => setSidebarMode('locations')} className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'locations' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}>Locations</button>
           </div>
 
           <div className="flex-1 overflow-y-auto p-4 space-y-6 max-h-[50vh] md:max-h-full scrollbar-hide">
@@ -383,13 +526,64 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
                   {sortedTimeline.length === 0 && <p className="text-[8px] text-slate-500 uppercase text-center py-4">No events yet</p>}
                 </div>
               </div>
+            ) : sidebarMode === 'locations' ? (
+              <div className="space-y-6">
+                <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2"><MapPin size={12} /> Locations</p>
+                <p className="text-[8px] text-slate-500">Extracted and tagged locations for this document. View all on the Locations tab.</p>
+                <div className="space-y-2 border-t pt-4 border-slate-500/10">
+                  <p className="text-[8px] font-black text-slate-500 uppercase mb-2">Detected locations ({readerLocationsCombined.length})</p>
+                  {readerLocationsCombined.length === 0 ? (
+                    <p className="text-[8px] text-slate-500 uppercase text-center py-4">No locations yet. Run Process to extract, or tag in Signals.</p>
+                  ) : (
+                    readerLocationsCombined.map((loc, i) => (
+                      <div key={i} className={`p-2.5 rounded-lg border ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-white border-slate-100 shadow-sm'}`}>
+                        <div className="flex items-center gap-2">
+                          <MapPin size={12} className="text-rose-500 flex-shrink-0" />
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-bold truncate">{loc.name}</p>
+                            {loc.source === 'extracted' && (loc.lat !== 0 || loc.lng !== 0) ? (
+                              <p className="text-[8px] font-mono text-indigo-500">{loc.lat.toFixed(4)}, {loc.lng.toFixed(4)}</p>
+                            ) : loc.source === 'tagged' ? (
+                              <p className="text-[7px] font-black text-slate-400 uppercase">Tagged</p>
+                            ) : null}
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
             ) : null}
           </div>
         </aside>
 
-        {/* CONTENT AREA */}
-        <div ref={scrollContainerRef} className={`flex-1 overflow-y-auto overflow-x-auto scrollbar-hide ${isDarkMode ? 'bg-slate-950' : 'bg-slate-50'}`}>
-          <div className="max-w-3xl mx-auto py-6 md:py-12 px-4 md:px-8" style={{ zoom: docZoom / 100 }}>
+        {/* CONTENT AREA — zoom on scroll container so scroll size and panning work correctly */}
+        <div
+          ref={scrollContainerRef}
+          className={`flex-1 overflow-y-auto overflow-x-auto scrollbar-hide ${isDarkMode ? 'bg-slate-950' : 'bg-slate-50'}`}
+          style={{ zoom: docZoom / 100 } as React.CSSProperties}
+        >
+          <div className="max-w-3xl mx-auto py-6 md:py-12 px-4 md:px-8">
+            {offlineLlmLoading && offlineLlmProgress && (
+              <div className={`mb-6 p-4 rounded-2xl border ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
+                <p className="text-[10px] font-bold text-slate-500 uppercase mb-2">Loading model / inference</p>
+                <p className="text-sm text-slate-600 dark:text-slate-400">{offlineLlmProgress.text}</p>
+                {offlineLlmProgress.progress > 0 && (
+                  <div className="mt-2 h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                    <div className="h-full bg-violet-500 rounded-full transition-all" style={{ width: `${Math.min(100, offlineLlmProgress.progress * 100)}%` }} />
+                  </div>
+                )}
+              </div>
+            )}
+            {offlineLlmResult && !offlineLlmLoading && (
+              <div className={`mb-6 p-6 rounded-2xl border shadow-lg ${isDarkMode ? 'bg-slate-900 border-violet-500/30' : 'bg-white border-violet-200'}`}>
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="text-xs font-black uppercase tracking-widest text-violet-600 dark:text-violet-400 flex items-center gap-2"><Cpu size={14} /> Offline LLM (3B fully abliterated)</h3>
+                  <button onClick={() => setOfflineLlmResult(null)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-1"><X size={16} /></button>
+                </div>
+                <OfflineLlmResultView data={offlineLlmResult} isDarkMode={isDarkMode} />
+              </div>
+            )}
             <div className={`p-6 md:p-12 rounded-3xl md:rounded-[3rem] border shadow-2xl transition-all ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-100'}`}>
               <div className="space-y-8 md:space-y-12">
                  {viewMode === 'transcript' ? (

@@ -1,5 +1,5 @@
 
-import { DocumentData, CaseLogic, CanvasNode, CanvasLink, BountyQuestion, ForensicWiki } from "../types";
+import { DocumentData, CaseLogic, CanvasNode, CanvasLink, BountyQuestion, ForensicWiki, RagChunk } from "../types";
 
 const DB_NAME = "DocuMind_Forensic_Vault_v2"; 
 const DB_VERSION = 2;
@@ -7,6 +7,8 @@ const STORE_DOCS = "documents";
 const STORE_STATE = "projectState";
 const STORE_PDF_FILES = "pdfFiles";
 const MIRROR_PREFIX = "nexus_vault_mirror_";
+const UNLOAD_BACKUP_KEY = "nexus_unload_backup";
+const UNLOAD_BACKUP_MAX_BYTES = 4 * 1024 * 1024; // 4MB to stay under localStorage limits
 
 export class VaultService {
   private static db: IDBDatabase | null = null;
@@ -140,7 +142,8 @@ export class VaultService {
     const canvas = await this.getProjectState("canvas");
     const wikis = await this.getProjectState("wikis");
     const bounties = await this.getProjectState("bounties");
-    return JSON.stringify({ documents: docs, caseLogic, canvas, wikis, bounties });
+    const ragChunks = await this.getProjectState<RagChunk[]>("ragChunks");
+    return JSON.stringify({ documents: docs, caseLogic, canvas, wikis, bounties, ragChunks });
   }
 
   static async importVault(jsonString: string): Promise<void> {
@@ -158,6 +161,7 @@ export class VaultService {
     if (bundle.canvas) stateStore.put(bundle.canvas, "canvas");
     if (bundle.wikis) stateStore.put(bundle.wikis, "wikis");
     if (bundle.bounties) stateStore.put(bundle.bounties, "bounties");
+    if (bundle.ragChunks) stateStore.put(bundle.ragChunks, "ragChunks");
 
     return new Promise((res) => {
       tx.oncomplete = () => {
@@ -173,6 +177,43 @@ export class VaultService {
       primary: !!this.db,
       mirror: Object.keys(localStorage).some(k => k.startsWith(MIRROR_PREFIX))
     };
+  }
+
+  /** Save current state to localStorage synchronously on page unload so we can restore after refresh. */
+  static saveUnloadBackup(payload: { documents: DocumentData[]; caseLogic?: CaseLogic | null; canvas?: { nodes: any[]; links: any[] } | null; wikis?: ForensicWiki[] | null; bounties?: BountyQuestion[] | null; ragChunks?: RagChunk[] | null }): void {
+    try {
+      const json = JSON.stringify(payload);
+      if (json.length > UNLOAD_BACKUP_MAX_BYTES) return;
+      localStorage.setItem(UNLOAD_BACKUP_KEY, json);
+    } catch (_) {}
+  }
+
+  /** Restore from unload backup if present (e.g. user refreshed before debounced sync wrote to IndexedDB). */
+  static getUnloadBackup(): typeof import("../types").DocumentData[] | null {
+    try {
+      const raw = localStorage.getItem(UNLOAD_BACKUP_KEY);
+      if (!raw) return null;
+      const data = JSON.parse(raw);
+      return Array.isArray(data.documents) ? data.documents : null;
+    } catch {
+      return null;
+    }
+  }
+
+  static getUnloadBackupFull(): { documents: DocumentData[]; caseLogic?: CaseLogic; canvas?: { nodes: any[]; links: any[] }; wikis?: ForensicWiki[]; bounties?: BountyQuestion[]; ragChunks?: RagChunk[] } | null {
+    try {
+      const raw = localStorage.getItem(UNLOAD_BACKUP_KEY);
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+
+  static clearUnloadBackup(): void {
+    try {
+      localStorage.removeItem(UNLOAD_BACKUP_KEY);
+    } catch (_) {}
   }
 
   /** Persist PDF file by doc id so OCR can run after reload without re-upload. Stores as ArrayBuffer for reliable cross-browser persistence. */

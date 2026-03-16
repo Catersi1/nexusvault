@@ -16,7 +16,7 @@ const TimelineView: React.FC<Props> = ({ documents, onUpdateDoc, isDarkMode }) =
   const [showAdd, setShowAdd] = useState(false);
   const [newEvent, setNewEvent] = useState({ date: '', event: '', location: '', notes: '' });
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
-  const [editDraft, setEditDraft] = useState({ date: '', event: '', location: '', userNotes: '', linkedDocIds: [] as string[] });
+  const [editDraft, setEditDraft] = useState({ date: '', event: '', location: '', userNotes: '', importance: '' as '' | 'low' | 'medium' | 'high' | 'critical', linkedDocIds: [] as string[] });
 
   const allEvents: FlattenedEvent[] = [
     ...documents.flatMap(doc =>
@@ -47,6 +47,7 @@ const TimelineView: React.FC<Props> = ({ documents, onUpdateDoc, isDarkMode }) =
       event: e.event,
       location: e.location ?? '',
       userNotes: e.userNotes ?? '',
+      importance: e.importance ?? '',
       linkedDocIds: e.linkedDocIds ?? []
     });
   };
@@ -57,11 +58,12 @@ const TimelineView: React.FC<Props> = ({ documents, onUpdateDoc, isDarkMode }) =
 
   const saveEditing = (e: FlattenedEvent) => {
     if (!editDraft.event.trim()) return;
-    const updates = {
+    const updates: Partial<TimelineEvent> = {
       date: editDraft.date,
       event: editDraft.event.trim(),
       location: editDraft.location.trim() || undefined,
       userNotes: editDraft.userNotes.trim() || undefined,
+      importance: editDraft.importance || undefined,
       linkedDocIds: editDraft.linkedDocIds.length > 0 ? editDraft.linkedDocIds : undefined
     };
     if (e.docId) {
@@ -87,6 +89,46 @@ const TimelineView: React.FC<Props> = ({ documents, onUpdateDoc, isDarkMode }) =
     return Array.from(ids)
       .map(id => documents.find(d => d.id === id))
       .filter(Boolean) as DocumentData[];
+  };
+
+  const getImportanceStyle = (importance?: 'low' | 'medium' | 'high' | 'critical') => {
+    switch (importance) {
+      case 'critical':
+        return {
+          dot: 'bg-rose-500',
+          cardAccent: 'ring-2 ring-rose-500/40 border-rose-500/40',
+          pill: 'bg-rose-500/15 text-rose-400 border-rose-500/40',
+          label: 'Critical',
+        };
+      case 'high':
+        return {
+          dot: 'bg-amber-500',
+          cardAccent: 'ring-2 ring-amber-500/30 border-amber-500/30',
+          pill: 'bg-amber-500/15 text-amber-400 border-amber-500/40',
+          label: 'High',
+        };
+      case 'medium':
+        return {
+          dot: 'bg-sky-500',
+          cardAccent: 'ring-2 ring-sky-500/25 border-sky-500/25',
+          pill: 'bg-sky-500/15 text-sky-400 border-sky-500/40',
+          label: 'Medium',
+        };
+      case 'low':
+        return {
+          dot: 'bg-slate-400',
+          cardAccent: 'border-slate-600/40',
+          pill: 'bg-slate-700/40 text-slate-300 border-slate-600/60',
+          label: 'Low',
+        };
+      default:
+        return {
+          dot: isDarkMode ? 'bg-slate-600' : 'bg-slate-300',
+          cardAccent: '',
+          pill: '',
+          label: '',
+        };
+    }
   };
 
   return (
@@ -136,9 +178,10 @@ const TimelineView: React.FC<Props> = ({ documents, onUpdateDoc, isDarkMode }) =
             {allEvents.map((e: FlattenedEvent, i) => {
               const linkedDocs = getLinkedDocs(e);
               const isEditing = editingEventId === e.id;
+              const heat = getImportanceStyle(e.importance);
               return (
               <div key={e.id || i} className="relative group">
-                <div className="absolute -left-[1.35rem] md:-left-[1.35rem] top-8 w-4 h-4 rounded-full bg-indigo-500 border-4 border-white dark:border-slate-950 shadow-sm z-10 transition-transform group-hover:scale-125"></div>
+                <div className={`absolute -left-[1.35rem] md:-left-[1.35rem] top-8 w-4 h-4 rounded-full ${heat.dot} border-4 border-white dark:border-slate-950 shadow-sm z-10 transition-transform group-hover:scale-125`}></div>
 
                 {/* Document icons above event */}
                 {linkedDocs.length > 0 && (
@@ -165,9 +208,14 @@ const TimelineView: React.FC<Props> = ({ documents, onUpdateDoc, isDarkMode }) =
                         <MapPin size={10} /> {isEditing ? editDraft.location : e.location}
                      </div>
                    )}
+                   {!isEditing && heat.label && (
+                     <div className={`px-3 py-1 rounded-lg text-[8px] font-black uppercase tracking-widest border ${heat.pill}`}>
+                       {heat.label}
+                     </div>
+                   )}
                 </div>
 
-                <div className={`rounded-[3rem] p-8 border transition-all ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'} hover:shadow-xl relative overflow-hidden`}>
+                <div className={`rounded-[3rem] p-8 border transition-all ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'} ${heat.cardAccent} hover:shadow-xl relative overflow-hidden`}>
                   {isEditing ? (
                     <div className="space-y-4">
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -179,6 +227,20 @@ const TimelineView: React.FC<Props> = ({ documents, onUpdateDoc, isDarkMode }) =
                           <label className="text-[9px] font-black uppercase text-slate-500">Location</label>
                           <input value={editDraft.location} onChange={ev => setEditDraft(d => ({ ...d, location: ev.target.value }))} placeholder="Optional" className={`w-full p-3 rounded-xl text-xs outline-none ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'}`} />
                         </div>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[9px] font-black uppercase text-slate-500">Importance (heat)</label>
+                        <select
+                          value={editDraft.importance}
+                          onChange={ev => setEditDraft(d => ({ ...d, importance: ev.target.value as any }))}
+                          className={`w-full p-3 rounded-xl text-xs outline-none ${isDarkMode ? 'bg-slate-800 border-slate-700 text-slate-100' : 'bg-slate-50 border-slate-200 text-slate-800'}`}
+                        >
+                          <option value="">— None —</option>
+                          <option value="low">Low</option>
+                          <option value="medium">Medium</option>
+                          <option value="high">High</option>
+                          <option value="critical">Critical</option>
+                        </select>
                       </div>
                       <div className="space-y-1">
                         <label className="text-[9px] font-black uppercase text-slate-500">Event / Milestone</label>

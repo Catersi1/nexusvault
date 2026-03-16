@@ -1,9 +1,10 @@
 
 import React, { useState, useMemo } from 'react';
-import { Lightbulb, Scale, Plus, Trash2, Users, Sparkles, RefreshCw, Wand2, ShieldCheck, FileText, Database, Info } from 'lucide-react';
-import { CaseLogic, DocumentData, CanvasNode, CanvasLink } from '../types';
+import { Lightbulb, Scale, Plus, Trash2, Users, Sparkles, RefreshCw, Wand2, ShieldCheck, FileText, Database, Info, BookMarked, Edit2, ChevronDown, ChevronUp } from 'lucide-react';
+import { CaseLogic, DocumentData, CanvasNode, CanvasLink, RagChunk } from '../types';
 import { GeminiService } from '../services/geminiService';
 import { getLLMProvider, getOllamaModel, generateAiHypothesisOllama } from '../services/ollamaService';
+import { generateAiHypothesisLmStudio } from '../services/lmStudioService';
 
 interface Props {
   logic: CaseLogic;
@@ -11,15 +12,22 @@ interface Props {
   documents: DocumentData[];
   canvasNodes: CanvasNode[];
   canvasLinks: CanvasLink[];
+  ragChunks: RagChunk[];
+  setRagChunks: (chunks: RagChunk[]) => void;
   isDarkMode: boolean;
 }
 
-const CaseLogicView: React.FC<Props> = ({ logic, setLogic, documents, canvasNodes, canvasLinks, isDarkMode }) => {
+const CaseLogicView: React.FC<Props> = ({ logic, setLogic, documents, canvasNodes, canvasLinks, ragChunks, setRagChunks, isDarkMode }) => {
   const [newFact, setNewFact] = useState('');
   const [newActor, setNewActor] = useState('');
   const [isSynthesizing, setIsSynthesizing] = useState(false);
   const [factTab, setFactTab] = useState<'manual' | 'sourced'>('manual');
   const [hoveredKeyword, setHoveredKeyword] = useState<string | null>(null);
+  const [ragOpen, setRagOpen] = useState(false);
+  const [editingRagId, setEditingRagId] = useState<string | null>(null);
+  const [newRagTitle, setNewRagTitle] = useState('');
+  const [newRagContent, setNewRagContent] = useState('');
+  const [newRagCategory, setNewRagCategory] = useState('');
 
   const allSourcedFacts = documents.flatMap(doc => 
     (doc.manualFacts || []).map(fact => ({ fact, docTitle: doc.title, docId: doc.id }))
@@ -38,21 +46,56 @@ const CaseLogicView: React.FC<Props> = ({ logic, setLogic, documents, canvasNode
     setNewActor('');
   };
 
+  const buildRagContext = (): string => {
+    if (!ragChunks.length) return '';
+    return ragChunks
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      .map(c => `[${c.title}]${c.category ? ` (${c.category})` : ''}\n${c.content}`)
+      .join('\n\n---\n\n');
+  };
+
   const synthesizeAiHypothesis = async () => {
     if (documents.length === 0) return;
     setIsSynthesizing(true);
     try {
       const provider = getLLMProvider();
       const summaries = documents.map(d => `[${d.title}]: ${d.aiContext || d.textContent?.slice(0, 500) || ''}`);
-      const aiResult = provider === 'ollama'
-        ? await generateAiHypothesisOllama(getOllamaModel(), summaries)
-        : await GeminiService.generateAiHypothesis(documents, logic, canvasNodes, canvasLinks);
+      const ragContext = buildRagContext();
+      let aiResult: string;
+      if (provider === 'ollama') {
+        aiResult = await generateAiHypothesisOllama(getOllamaModel(), summaries, ragContext);
+      } else if (provider === 'lmstudio') {
+        aiResult = await generateAiHypothesisLmStudio(summaries, ragContext);
+      } else {
+        aiResult = await GeminiService.generateAiHypothesis(documents, logic, canvasNodes, canvasLinks, ragContext);
+      }
       setLogic({ ...logic, aiHypothesis: aiResult });
     } catch (err) {
       console.error(err);
     } finally {
       setIsSynthesizing(false);
     }
+  };
+
+  const addRagChunk = () => {
+    if (!newRagTitle.trim() || !newRagContent.trim()) return;
+    setRagChunks([
+      ...ragChunks,
+      { id: `rag-${Date.now()}`, title: newRagTitle.trim(), content: newRagContent.trim(), category: newRagCategory.trim() || undefined, order: ragChunks.length }
+    ]);
+    setNewRagTitle('');
+    setNewRagContent('');
+    setNewRagCategory('');
+  };
+
+  const updateRagChunk = (id: string, updates: Partial<RagChunk>) => {
+    setRagChunks(ragChunks.map(c => c.id === id ? { ...c, ...updates } : c));
+    setEditingRagId(null);
+  };
+
+  const removeRagChunk = (id: string) => {
+    setRagChunks(ragChunks.filter(c => c.id !== id));
+    if (editingRagId === id) setEditingRagId(null);
   };
 
   // Helper to parse keywords in the theory text
@@ -216,6 +259,98 @@ const CaseLogicView: React.FC<Props> = ({ logic, setLogic, documents, canvasNode
                  ))}
               </div>
            </div>
+        </div>
+
+        {/* RAG knowledge base: definitions and context for the LLM */}
+        <div className={`border rounded-[3rem] overflow-hidden ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+          <button onClick={() => setRagOpen(!ragOpen)} className="w-full px-10 py-6 flex items-center justify-between text-left">
+            <h3 className="text-[10px] font-black uppercase text-amber-600 dark:text-amber-400 tracking-widest flex items-center gap-2"><BookMarked size={16} /> Case logic knowledge base (RAG)</h3>
+            <span className="text-slate-500">{ragChunks.length} entries</span>
+            {ragOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+          </button>
+          {ragOpen && (
+            <div className="px-10 pb-10 pt-2 border-t border-slate-200 dark:border-slate-800 space-y-6">
+              {/* How it works */}
+              <div className={`p-4 rounded-2xl border ${isDarkMode ? 'bg-amber-950/20 border-amber-500/30' : 'bg-amber-50 border-amber-200'}`}>
+                <p className="text-[9px] font-black uppercase text-amber-600 dark:text-amber-400 tracking-widest mb-2 flex items-center gap-2"><Info size={12} /> How the RAG form works</p>
+                <ul className="text-[10px] font-medium leading-relaxed space-y-1.5 text-slate-600 dark:text-slate-400 list-none">
+                  <li><strong className="text-slate-800 dark:text-slate-200">What it is:</strong> Entries you add here are sent to the AI when you click &quot;Synthesize Intel&quot; above. They tell the model how to reason (e.g. definitions, legal standards, precedent) so the hypothesis fits your case.</li>
+                  <li><strong className="text-slate-800 dark:text-slate-200">How to add an entry:</strong> (1) Type a short <strong>Title</strong>. (2) Optionally set a <strong>Category</strong>. (3) Type the <strong>Content</strong> in the big box — the actual definition or rule. (4) Click the amber <strong>Add entry</strong> button.</li>
+                  <li><strong className="text-slate-800 dark:text-slate-200">After adding:</strong> Click &quot;Synthesize Intel&quot; in the AI Synthetic Hypothesis panel. The AI will use your RAG entries plus your document summaries to produce the hypothesis.</li>
+                  <li><strong className="text-slate-800 dark:text-slate-200">Edit/delete:</strong> Use the pencil icon to edit an entry (then &quot;Done&quot;), or the trash icon to remove it.</li>
+                </ul>
+                <p className="text-[9px] font-black uppercase text-amber-600 dark:text-amber-400 tracking-widest mt-4 mb-2">Example entries</p>
+                <div className="space-y-3 text-[10px]">
+                  <div className={`p-3 rounded-xl border ${isDarkMode ? 'bg-slate-900/50 border-slate-700' : 'bg-white/80 border-amber-200'}`}>
+                    <p className="font-bold text-slate-800 dark:text-slate-200">Burden of proof</p>
+                    <p className="text-[9px] text-slate-500 mb-1">Category: Definition</p>
+                    <p className="text-slate-600 dark:text-slate-400 italic">&quot;The burden of proof lies with the prosecution. The standard is beyond a reasonable doubt. The defense need not prove innocence.&quot;</p>
+                  </div>
+                  <div className={`p-3 rounded-xl border ${isDarkMode ? 'bg-slate-900/50 border-slate-700' : 'bg-white/80 border-amber-200'}`}>
+                    <p className="font-bold text-slate-800 dark:text-slate-200">Chain of custody</p>
+                    <p className="text-[9px] text-slate-500 mb-1">Category: Standard</p>
+                    <p className="text-slate-600 dark:text-slate-400 italic">&quot;Evidence must be accounted for from collection through analysis to court. Any gap or break in the chain can undermine admissibility.&quot;</p>
+                  </div>
+                  <div className={`p-3 rounded-xl border ${isDarkMode ? 'bg-slate-900/50 border-slate-700' : 'bg-white/80 border-amber-200'}`}>
+                    <p className="font-bold text-slate-800 dark:text-slate-200">Case premise</p>
+                    <p className="text-[9px] text-slate-500 mb-1">Category: Precedent / Case context</p>
+                    <p className="text-slate-600 dark:text-slate-400 italic">&quot;This matter concerns alleged misstatement of financials in Q2–Q3. Key actors: CFO, external auditor. Timeline of disclosures is critical.&quot;</p>
+                  </div>
+                </div>
+              </div>
+              <p className="text-[9px] text-slate-500">Add definitions, legal framework, precedent, or case-specific rules. The LLM uses these when synthesizing the hypothesis.</p>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-[9px] font-black uppercase text-slate-500 mb-1">Title (required)</label>
+                  <input value={newRagTitle} onChange={e => setNewRagTitle(e.target.value)} placeholder="e.g. Burden of proof" className={`w-full p-3 rounded-xl text-xs outline-none border ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'}`} />
+                </div>
+                <div>
+                  <label className="block text-[9px] font-black uppercase text-slate-500 mb-1">Category (optional)</label>
+                  <input value={newRagCategory} onChange={e => setNewRagCategory(e.target.value)} placeholder="e.g. Definition, Precedent" className={`w-full p-3 rounded-xl text-xs outline-none border ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'}`} />
+                </div>
+                <div className="flex flex-col justify-end">
+                  <label className="block text-[9px] font-black uppercase text-slate-500 mb-1 invisible">Add</label>
+                  <button onClick={addRagChunk} className="p-3 bg-amber-500 text-white rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-amber-400 transition-all flex items-center justify-center gap-2"><Plus size={14} /> Add entry</button>
+                </div>
+              </div>
+              <div>
+                <label className="block text-[9px] font-black uppercase text-slate-500 mb-1">Content (required) — the actual text the AI will use</label>
+                <textarea value={newRagContent} onChange={e => setNewRagContent(e.target.value)} placeholder="Paste or type the definition, rule, or context (e.g. &quot;The burden of proof lies with the prosecution...&quot;)" className={`w-full min-h-[4rem] p-4 rounded-xl text-xs outline-none border resize-y ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'}`} />
+              </div>
+              <div className="space-y-3">
+                {ragChunks.map((chunk) => (
+                  <div key={chunk.id} className={`p-4 rounded-2xl border ${isDarkMode ? 'bg-slate-800/50 border-slate-700' : 'bg-slate-50 border-slate-100'}`}>
+                    {editingRagId === chunk.id ? (
+                      <div className="space-y-3">
+                        <input value={chunk.title} onChange={e => updateRagChunk(chunk.id, { title: e.target.value })} className={`w-full p-2 rounded-lg text-xs font-bold outline-none border ${isDarkMode ? 'bg-slate-900 border-slate-600' : 'bg-white border-slate-200'}`} />
+                        <input value={chunk.category ?? ''} onChange={e => updateRagChunk(chunk.id, { category: e.target.value || undefined })} placeholder="Category" className={`w-full p-2 rounded-lg text-[10px] outline-none border ${isDarkMode ? 'bg-slate-900 border-slate-600' : 'bg-white border-slate-200'}`} />
+                        <textarea value={chunk.content} onChange={e => updateRagChunk(chunk.id, { content: e.target.value })} className={`w-full min-h-[3rem] p-2 rounded-lg text-xs outline-none border resize-y ${isDarkMode ? 'bg-slate-900 border-slate-600' : 'bg-white border-slate-200'}`} />
+                        <div className="flex gap-2">
+                          <button onClick={() => setEditingRagId(null)} className="px-3 py-1.5 rounded-lg text-[9px] font-black bg-slate-500 text-white">Done</button>
+                          <button onClick={() => removeRagChunk(chunk.id)} className="px-3 py-1.5 rounded-lg text-[9px] font-black bg-rose-600 text-white">Delete</button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-start justify-between gap-4">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-bold">{chunk.title}</span>
+                            {chunk.category && <span className={`text-[9px] px-2 py-0.5 rounded-full ${isDarkMode ? 'bg-slate-700 text-slate-400' : 'bg-slate-200 text-slate-600'}`}>{chunk.category}</span>}
+                          </div>
+                          <p className="text-[10px] text-slate-500 mt-1 line-clamp-2">{chunk.content}</p>
+                        </div>
+                        <div className="flex items-center gap-1 flex-shrink-0">
+                          <button onClick={() => setEditingRagId(chunk.id)} className="p-2 text-slate-400 hover:text-indigo-500 rounded-lg" title="Edit"><Edit2 size={14} /></button>
+                          <button onClick={() => removeRagChunk(chunk.id)} className="p-2 text-slate-400 hover:text-rose-500 rounded-lg" title="Delete"><Trash2 size={14} /></button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+                {ragChunks.length === 0 && <p className="text-[10px] text-slate-500 italic">No entries yet. Add definitions or rules above to guide the LLM.</p>}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

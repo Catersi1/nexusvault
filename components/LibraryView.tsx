@@ -3,9 +3,9 @@ import React, { useState, useMemo } from 'react';
 import { 
   Search, FileText, Loader2, ChevronRight, 
   UploadCloud, FolderPlus, Sparkles, Cpu, 
-  Activity, Hash, Info, Zap, Database, ShieldCheck, Scale, ScanLine, CheckCircle2
+  Activity, Hash, Info, Zap, Database, ShieldCheck, Scale, ScanLine, CheckCircle2, Download, Upload
 } from 'lucide-react';
-import { DocumentData } from '../types';
+import { DocumentData, DocumentRelevanceTag } from '../types';
 
 /** Show only the file name (no path) in the library list */
 function getFileName(title: string): string {
@@ -29,6 +29,7 @@ interface Props {
   onDeepScan: (doc: DocumentData) => void;
   onNeuralLink?: (doc: DocumentData) => void;
   onRunAiScan?: (doc: DocumentData) => void;
+  onFullPipeline?: (doc: DocumentData) => void;
   onBatchProcess: () => void;
   uploading: boolean;
   nlpRunningDocId?: string | null;
@@ -40,24 +41,34 @@ interface Props {
   suppressedCount: number;
 }
 
+const RELEVANCE_OPTIONS: { value: '' | DocumentRelevanceTag; label: string }[] = [
+  { value: '', label: '—' },
+  { value: 'related', label: 'Related' },
+  { value: 'somewhat_related', label: 'Somewhat related' },
+  { value: 'unrelated_but_relevant', label: 'Unrelated but relevant' },
+];
+
 // Optimization: Memoized individual row component to prevent full table re-renders
-const LibraryRow = React.memo(({ 
-doc, onSelect, onInitialize, onDeepScan, onNeuralLink, onRunAiScan, nlpRunningDocId, runAiRunningDocId, runAiProgress, isDarkMode
+const LibraryRow = React.memo(({
+doc, onSelect, onFullPipeline, onUpdateDoc, nlpRunningDocId, runAiRunningDocId, runAiProgress, isDarkMode
 }: {
-  doc: DocumentData, 
-  onSelect: (doc: DocumentData) => void, 
-  onInitialize: (id: string) => void,
-  onDeepScan: (doc: DocumentData) => void,
-  onNeuralLink?: (doc: DocumentData) => void,
-  onRunAiScan?: (doc: DocumentData) => void,
+  doc: DocumentData,
+  onSelect: (doc: DocumentData) => void,
+  onFullPipeline?: (doc: DocumentData) => void,
+  onUpdateDoc?: (doc: DocumentData) => void,
   nlpRunningDocId?: string | null,
   runAiRunningDocId?: string | null,
   runAiProgress?: number,
-  isDarkMode: boolean 
+  isDarkMode: boolean
 }) => {
-  const triggerNeuralLink = (e: React.MouseEvent) => {
+  const runPipeline = (e: React.MouseEvent) => {
     e.stopPropagation();
-    (onNeuralLink ?? onDeepScan)(doc);
+    onFullPipeline?.(doc);
+  };
+  const handleRelevanceChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    e.stopPropagation();
+    const value = e.target.value as '' | DocumentRelevanceTag;
+    onUpdateDoc?.({ ...doc, relevanceTag: value || undefined });
   };
   return (
     <tr className={`group transition-all ${isDarkMode ? 'hover:bg-slate-800/40' : 'hover:bg-indigo-50/20'}`}>
@@ -82,83 +93,39 @@ doc, onSelect, onInitialize, onDeepScan, onNeuralLink, onRunAiScan, nlpRunningDo
       </td>
 
       <td className="px-3 py-4 text-center">
-         {doc.status === 'pending' ? (
-           <button onClick={(e) => { e.stopPropagation(); onInitialize(doc.id); }} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-[8px] font-black uppercase tracking-widest shadow transition-all" title="Run OCR to extract text">
-             <ScanLine size={12} /> OCR
-           </button>
-         ) : doc.status === 'processing' ? (
-           <div className="inline-flex items-center gap-1.5 px-2 py-1 text-indigo-500">
-             <Loader2 size={12} className="animate-spin" />
-             <span className="text-[8px] font-black">{doc.ocrProgress ?? 0}%</span>
-           </div>
-         ) : doc.status === 'error' && !doc.textContent?.trim() ? (
-           <span className="inline-flex items-center gap-1 text-rose-500 text-[8px] font-black uppercase" title="OCR failed">
-             Error
-           </span>
-         ) : (
-           <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 text-[8px] font-black uppercase" title="OCR complete">
-             <CheckCircle2 size={12} /> Done
-           </span>
-         )}
-      </td>
-      
-      <td className="px-3 py-4 text-center">
-         {nlpRunningDocId === doc.id ? (
-           <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-indigo-500/10 text-indigo-500 rounded-lg border border-indigo-500/20">
-             <Loader2 size={12} className="animate-spin flex-shrink-0" />
-             <span className="text-[8px] font-black uppercase tracking-widest">Running NLP…</span>
-           </div>
-         ) : doc.hasAiAnalysis ? (
-           <div className="flex flex-col items-center gap-1.5">
-             <div className="inline-flex items-center gap-1.5 px-2 py-1 bg-emerald-500/10 text-emerald-500 rounded-lg border border-emerald-500/20 shadow-sm">
-               <ShieldCheck size={10} />
-               <span className="font-black text-[7px] uppercase tracking-widest">Verified</span>
-             </div>
-             <button 
-               onClick={(e) => { e.stopPropagation(); onDeepScan(doc); }} 
-               className="text-[7px] font-black uppercase tracking-widest text-indigo-400 hover:text-indigo-300 transition-colors"
-               title="Run local NLP again on this document"
-             >
-               Redo NLP
-             </button>
-           </div>
-         ) : doc.status === 'complete' ? (
-           <button 
-             onClick={triggerNeuralLink} 
-             className="text-[8px] font-black uppercase tracking-widest bg-indigo-600 text-white px-3 py-1.5 rounded-lg shadow-md hover:bg-indigo-500 transition-all cursor-pointer"
-             title="Run local NLP (entities, dates, keywords) — no API"
-           >
-             NLP
-           </button>
-         ) : (
-           <button 
-             onClick={triggerNeuralLink} 
-             className="text-[8px] font-black uppercase tracking-widest bg-amber-600 text-white px-3 py-1.5 rounded-lg shadow-md hover:bg-amber-500 transition-all cursor-pointer"
-             title="Run OCR then local NLP (no API)"
-           >
-             NLP
-           </button>
-         )}
-      </td>
-
-      <td className="px-3 py-4 text-center">
          {runAiRunningDocId === doc.id ? (
            <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-violet-500/10 text-violet-500 rounded-lg border border-violet-500/20">
              <Loader2 size={12} className="animate-spin flex-shrink-0" />
-             <span className="text-[8px] font-black uppercase tracking-widest">Run AI {runAiProgress ?? 0}%</span>
+             <span className="text-[8px] font-black uppercase tracking-widest">AI {runAiProgress ?? 0}%</span>
            </div>
-         ) : doc.status === 'complete' && onRunAiScan ? (
-           <button 
-             onClick={(e) => { e.stopPropagation(); onRunAiScan(doc); }} 
-             className="text-[8px] font-black uppercase tracking-widest bg-violet-600 text-white px-2.5 py-1.5 rounded-lg shadow-md hover:bg-violet-500 transition-all cursor-pointer"
-             title="Run AI analysis (optional, uses API)"
-           >
-             Run AI
-           </button>
-         ) : doc.hasAiAnalysis ? (
-           <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 text-[8px] font-black uppercase" title="AI analysis complete">
-             <CheckCircle2 size={12} /> Done
-           </span>
+         ) : nlpRunningDocId === doc.id ? (
+           <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-indigo-500/10 text-indigo-500 rounded-lg border border-indigo-500/20">
+             <Loader2 size={12} className="animate-spin flex-shrink-0" />
+             <span className="text-[8px] font-black uppercase tracking-widest">NLP…</span>
+           </div>
+         ) : doc.status === 'processing' ? (
+           <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-amber-500/10 text-amber-600 dark:text-amber-400 rounded-lg border border-amber-500/20">
+             <Loader2 size={12} className="animate-spin flex-shrink-0" />
+             <span className="text-[8px] font-black uppercase tracking-widest">OCR {doc.ocrProgress ?? 0}%</span>
+           </div>
+         ) : onFullPipeline ? (
+           doc.hasAiAnalysis ? (
+             <button
+               onClick={runPipeline}
+               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-600 hover:bg-slate-500 dark:bg-slate-500 dark:hover:bg-slate-400 text-white rounded-lg text-[8px] font-black uppercase tracking-widest shadow transition-all border border-slate-500/50"
+               title="Reprocess this document (NLP → AI)"
+             >
+               <Zap size={12} /> Redo
+             </button>
+           ) : (
+             <button
+               onClick={runPipeline}
+               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-amber-600 via-indigo-600 to-violet-600 hover:from-amber-500 hover:via-indigo-500 hover:to-violet-500 text-white rounded-lg text-[8px] font-black uppercase tracking-widest shadow-md transition-all"
+               title="Run OCR → NLP → AI in one go"
+             >
+               <Zap size={12} /> Process
+             </button>
+           )
          ) : (
            <span className="text-[7px] text-slate-500 font-bold uppercase tracking-widest opacity-40">—</span>
          )}
@@ -182,11 +149,46 @@ doc, onSelect, onInitialize, onDeepScan, onNeuralLink, onRunAiScan, nlpRunningDo
          </div>
       </td>
 
+      {/* KG column: mark this document for Knowledge Graph extraction */}
+      <td className="px-3 py-4 text-center hidden md:table-cell" onClick={e => e.stopPropagation()}>
+        <button
+          type="button"
+          onClick={() => onUpdateDoc?.({ ...doc, includeInKg: !doc.includeInKg })}
+          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[8px] font-black uppercase tracking-widest border ${
+            doc.includeInKg
+              ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-400'
+              : 'bg-slate-800/40 border-slate-700 text-slate-400'
+          }`}
+          title="Toggle inclusion of this document in Knowledge Graph extraction"
+        >
+          <ScanLine size={10} />
+          {doc.includeInKg ? 'KG ON' : 'KG OFF'}
+        </button>
+      </td>
+
+      <td className="px-3 py-4" onClick={e => e.stopPropagation()}>
+         <select
+           value={doc.relevanceTag ?? ''}
+           onChange={handleRelevanceChange}
+           title="Document importance / relevance"
+           className={`w-full max-w-[11rem] px-2 py-1.5 rounded-lg text-[9px] font-bold border outline-none cursor-pointer ${
+             doc.relevanceTag === 'related' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400' :
+             doc.relevanceTag === 'somewhat_related' ? 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400' :
+             doc.relevanceTag === 'unrelated_but_relevant' ? 'bg-slate-500/10 border-slate-500/30 text-slate-600 dark:text-slate-400' :
+             isDarkMode ? 'bg-slate-800 border-slate-700 text-slate-400' : 'bg-slate-100 border-slate-200 text-slate-600'
+           }`}
+         >
+           {RELEVANCE_OPTIONS.map(opt => (
+             <option key={opt.value || 'none'} value={opt.value}>{opt.label}</option>
+           ))}
+         </select>
+      </td>
+
       <td className="px-5 py-4 text-right">
          <div className="flex items-center justify-end gap-3">
           {doc.status === 'pending' ? (
-            <button onClick={(e) => { e.stopPropagation(); onInitialize(doc.id); }} className="px-4 py-1.5 bg-slate-900 text-white dark:bg-white dark:text-slate-900 rounded-lg text-[9px] font-black uppercase tracking-widest shadow hover:scale-105 active:scale-95 transition-all">
-              Init
+            <button onClick={(e) => { e.stopPropagation(); onFullPipeline?.(doc); }} className="px-4 py-1.5 bg-slate-900 text-white dark:bg-white dark:text-slate-900 rounded-lg text-[9px] font-black uppercase tracking-widest shadow hover:scale-105 active:scale-95 transition-all">
+              Process
             </button>
           ) : doc.status === 'processing' ? (
             <div className="flex items-center gap-2 pr-2">
@@ -205,7 +207,7 @@ doc, onSelect, onInitialize, onDeepScan, onNeuralLink, onRunAiScan, nlpRunningDo
 });
 
 const LibraryView: React.FC<Props> = ({ 
-  documents, onSelect, onUpload, onFolderUpload, onInitialize, onDeepScan, onNeuralLink, onRunAiScan, onBatchProcess, uploading, nlpRunningDocId, runAiRunningDocId, runAiProgress, isDarkMode 
+  documents, onSelect, onUpload, onFolderUpload, onRestore, onExport, onImport, onInitialize, onDeepScan, onNeuralLink, onRunAiScan, onFullPipeline, onBatchProcess, onUpdateDoc, uploading, nlpRunningDocId, runAiRunningDocId, runAiProgress, isDarkMode 
 }) => {
   const [search, setSearch] = useState('');
 
@@ -260,6 +262,14 @@ const LibraryView: React.FC<Props> = ({
            </button>
            <button onClick={onFolderUpload} className="flex items-center gap-1.5 px-3 py-2 bg-slate-800 text-white dark:bg-slate-700 rounded-lg font-black text-[9px] uppercase tracking-widest shadow-md hover:bg-slate-700 transition-all active:scale-95">
              <FolderPlus size={14} /> <span>Folder</span>
+           </button>
+           {documents.length > 0 && (
+             <button onClick={onExport} className="flex items-center gap-1.5 px-3 py-2 bg-amber-600 text-white rounded-lg font-black text-[9px] uppercase tracking-widest shadow-md hover:bg-amber-500 transition-all active:scale-95" title="Download a backup file so you can restore on any URL or device">
+               <Download size={14} /> <span>Export backup</span>
+             </button>
+           )}
+           <button onClick={onImport} className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600 text-white rounded-lg font-black text-[9px] uppercase tracking-widest shadow-md hover:bg-emerald-500 transition-all active:scale-95" title="Restore from a previously exported backup (JSON)">
+             <Upload size={14} /> <span>Restore</span>
            </button>
            {stats.pending > 0 && (
               <button onClick={onBatchProcess} className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600 text-white rounded-lg font-black text-[9px] uppercase tracking-widest shadow-lg animate-pulse hover:bg-emerald-500 transition-all">
@@ -325,13 +335,13 @@ const LibraryView: React.FC<Props> = ({
             <table className="w-full text-left border-collapse table-fixed">
               <thead className="sticky top-0 z-30">
                 <tr className={`text-[8px] font-black uppercase tracking-[0.2em] border-b ${isDarkMode ? 'bg-slate-900/95 text-slate-500' : 'bg-white/95 text-slate-400'} backdrop-blur-md`}>
-                  <th className="px-5 py-4 w-[40%] md:w-[45%]">File</th>
-                  <th className="px-3 py-4 w-[10%] text-center">OCR</th>
-                  <th className="px-3 py-4 w-[12%] text-center">NLP</th>
-                  <th className="px-3 py-4 w-[10%] text-center">AI</th>
-                  <th className="px-3 py-4 w-[10%] text-center hidden md:table-cell">Signals</th>
-                  <th className="px-3 py-4 w-[10%] text-center hidden md:table-cell">Registry</th>
-                  <th className="px-5 py-4 w-[13%] text-right">Action</th>
+                  <th className="px-5 py-4 w-[32%] md:w-[34%]">File</th>
+                  <th className="px-3 py-4 w-[16%] text-center">Process</th>
+                  <th className="px-3 py-4 w-[8%] text-center hidden md:table-cell">Signals</th>
+                  <th className="px-3 py-4 w-[8%] text-center hidden md:table-cell">Registry</th>
+                  <th className="px-3 py-4 w-[8%] text-center hidden md:table-cell">KG</th>
+                  <th className="px-3 py-4 w-[14%]">Importance</th>
+                  <th className="px-5 py-4 w-[12%] text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -340,10 +350,8 @@ const LibraryView: React.FC<Props> = ({
                     key={doc.id} 
                     doc={doc} 
                     onSelect={onSelect} 
-                    onInitialize={onInitialize} 
-                    onDeepScan={onDeepScan} 
-                    onNeuralLink={onNeuralLink}
-                    onRunAiScan={onRunAiScan}
+                    onFullPipeline={onFullPipeline}
+                    onUpdateDoc={onUpdateDoc}
                     nlpRunningDocId={nlpRunningDocId}
                     runAiRunningDocId={runAiRunningDocId}
                     runAiProgress={runAiProgress}
@@ -354,12 +362,31 @@ const LibraryView: React.FC<Props> = ({
             </table>
             
             {filteredDocs.length === 0 && (
-              <div className="py-24 flex flex-col items-center justify-center text-center">
+              <div className="py-12 px-4 flex flex-col items-center justify-center text-center max-w-xl mx-auto">
                  <div className="p-6 bg-slate-500/5 rounded-full mb-4">
                     <Database size={32} className="text-slate-500/30" />
                  </div>
                  <p className="text-[10px] font-black uppercase tracking-[0.4em] text-slate-500">Forensic Registry Empty</p>
                  <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mt-1">Map folder or register file to begin</p>
+                 {/* Clarify: app already auto-loads; empty = different URL or first time */}
+                 <div className={`mt-8 w-full p-5 rounded-2xl border text-left ${isDarkMode ? 'bg-indigo-950/30 border-indigo-500/40' : 'bg-indigo-50 border-indigo-200'}`}>
+                    <p className="text-[10px] font-black uppercase text-indigo-700 dark:text-indigo-400 mb-2">The app loads your data automatically</p>
+                    <p className="text-[9px] font-medium text-slate-600 dark:text-slate-400 mb-2">
+                       On every launch we load the vault from this address. This screen is empty because you’re on a new URL (e.g. different port) or it’s your first visit here.
+                    </p>
+                    <p className="text-[9px] font-medium text-slate-600 dark:text-slate-400 mb-3">
+                       To have your data here every time, always open the same link. Bookmark it:
+                    </p>
+                    <p className="text-[8px] text-slate-500 dark:text-slate-500 mb-3 font-mono break-all bg-black/5 dark:bg-white/5 px-2 py-1.5 rounded">
+                       {typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000'}
+                    </p>
+                    <p className="text-[8px] text-slate-500 dark:text-slate-500 mb-3">
+                       If your documents were on another tab or URL, export a backup there (Export backup above or Settings → Create Recovery Node), then use Restore below to load that file here.
+                    </p>
+                    <button onClick={onImport} className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-2">
+                       <Upload size={16} /> Restore from backup file
+                    </button>
+                 </div>
               </div>
             )}
           </div>

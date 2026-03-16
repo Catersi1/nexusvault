@@ -1,9 +1,11 @@
 
 import React, { useState, useMemo, useRef } from 'react';
 import { Users, User, ShieldCheck, Sparkles, DollarSign, Database, FileText, ExternalLink, RefreshCw, Bookmark, Upload, Link2, Camera, Plus, Trash2, ShieldAlert, Heart, Zap, Crosshair, X, Search, Image } from 'lucide-react';
-import { ForensicWiki, DocumentData, StanceType, ForensicRelationship } from '../types';
+import { ForensicWiki, DocumentData, StanceType, ForensicRelationship, PoliticalLean } from '../types';
 import { GeminiService } from '../services/geminiService';
 import { getLLMProvider, getOllamaModel, generateForensicWikiOllama } from '../services/ollamaService';
+import { generateForensicWikiLmStudio } from '../services/lmStudioService';
+import { loadRegistryHidden, saveRegistryHidden } from '../services/registryHidden';
 
 interface Props {
   wikis: ForensicWiki[];
@@ -26,7 +28,8 @@ const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkM
   const [viewMode, setViewMode] = useState<'profile' | 'matrix'>('profile');
   const [showManualForm, setShowManualForm] = useState(false);
   const [manualName, setManualName] = useState('');
-  
+  const [registryHidden, setRegistryHidden] = useState<Set<string>>(loadRegistryHidden);
+
   const [relTarget, setRelTarget] = useState('');
   const [relType, setRelType] = useState<StanceType>('Neutral');
   const [wikiSearchQuery, setWikiSearchQuery] = useState('');
@@ -37,8 +40,9 @@ const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkM
   const allAvailableEntityNames = useMemo(() => {
     const fromDocs = documents.flatMap(d => (d.manualSignals ?? []).map(s => s.value));
     const fromWikis = wikis.map(w => w.name);
-    return Array.from(new Set([...fromDocs, ...fromWikis])).sort();
-  }, [documents, wikis]);
+    const names = Array.from(new Set([...fromDocs, ...fromWikis])).sort();
+    return names.filter(name => !registryHidden.has(name));
+  }, [documents, wikis, registryHidden]);
 
   const filteredEntityNames = useMemo(() => {
     const q = wikiSearchQuery.trim().toLowerCase();
@@ -101,15 +105,34 @@ const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkM
     setSelectedWikiId(newWiki.id);
   };
 
+  /** Remove from Intel Registry list only (and delete wiki profile if any). Does not remove the subject from any document's tags/signals. */
+  const removeFromRegistry = (name: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const wiki = wikis.find(w => w.name === name);
+    if (wiki) {
+      setWikis(prev => prev.filter(w => w.id !== wiki.id));
+      if (selectedWikiId === wiki.id) setSelectedWikiId(null);
+    }
+    const next = new Set(registryHidden);
+    next.add(name);
+    setRegistryHidden(next);
+    saveRegistryHidden(next);
+  };
+
   const generateWiki = async (name: string) => {
     setIsGenerating(name);
     try {
       const associatedDocs = documents.filter(d => d.manualSignals.some(s => s.value === name));
       const contexts = associatedDocs.map(d => d.aiContext || d.textContent.substring(0, 500));
       const provider = getLLMProvider();
-      const result = provider === 'ollama'
-        ? await generateForensicWikiOllama(getOllamaModel(), name, contexts)
-        : await GeminiService.generateForensicWiki(name, contexts);
+      let result: { bio?: string; keySignals?: string[]; valuation?: number };
+      if (provider === 'ollama') {
+        result = await generateForensicWikiOllama(getOllamaModel(), name, contexts);
+      } else if (provider === 'lmstudio') {
+        result = await generateForensicWikiLmStudio(name, contexts);
+      } else {
+        result = await GeminiService.generateForensicWiki(name, contexts);
+      }
       const newId = `wiki-gen-${Date.now()}`;
       const newWiki: ForensicWiki = {
         id: newId, name, category: 'AI Generated',
@@ -179,16 +202,34 @@ const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkM
              const wiki = wikis.find(w => w.name === name);
              const isSelected = selectedWiki?.name === name;
              return (
-               <button key={name} onClick={() => wiki ? setSelectedWikiId(wiki.id) : addToWikiAsBlankProfile(name)} className={`w-full flex items-center justify-between p-4 rounded-2xl transition-all border ${isSelected ? 'bg-indigo-600 border-indigo-500 text-white shadow-lg' : isDarkMode ? 'bg-slate-800/50 border-slate-800' : 'bg-white border-slate-100 shadow-sm'}`}>
-                 <div className="flex items-center gap-3 min-w-0">
+               <div
+                 key={name}
+                 role="button"
+                 tabIndex={0}
+                 onClick={() => wiki ? setSelectedWikiId(wiki.id) : addToWikiAsBlankProfile(name)}
+                 onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); wiki ? setSelectedWikiId(wiki.id) : addToWikiAsBlankProfile(name); } }}
+                 className={`w-full flex items-center justify-between gap-2 p-4 rounded-2xl transition-all border cursor-pointer ${isSelected ? 'bg-indigo-600 border-indigo-500 text-white shadow-lg' : isDarkMode ? 'bg-slate-800/50 border-slate-800 hover:bg-slate-800' : 'bg-white border-slate-100 shadow-sm hover:border-slate-200'}`}
+               >
+                 <div className="flex items-center gap-3 min-w-0 flex-1">
                     <div className={`p-2 rounded-xl flex-shrink-0 ${isSelected ? 'bg-white/20' : 'bg-indigo-500/10 text-indigo-500'}`}><User size={14} /></div>
                     <div className="text-left min-w-0">
                        <p className="text-xs font-black truncate">{name}</p>
                        <p className={`text-[7px] font-black uppercase ${isSelected ? 'text-indigo-200' : 'text-slate-500'}`}>{wiki ? wiki.category : 'Add → blank profile'}</p>
                     </div>
                  </div>
-                 {wiki ? <Bookmark size={14} /> : <Plus size={14} className="text-slate-400" />}
-               </button>
+                 <div className="flex items-center gap-1 flex-shrink-0">
+                   <button
+                     type="button"
+                     onClick={e => removeFromRegistry(name, e)}
+                     title="Remove from registry"
+                     className={`p-2 rounded-lg transition-colors ${isSelected ? 'text-white/80 hover:bg-white/20 hover:text-white' : 'text-slate-400 hover:text-rose-500 hover:bg-rose-500/10'}`}
+                     aria-label={`Remove ${name} from registry`}
+                   >
+                     <Trash2 size={14} />
+                   </button>
+                   {wiki ? <Bookmark size={14} className={isSelected ? 'text-white/90' : 'text-slate-400'} /> : <Plus size={14} className="text-slate-400" />}
+                 </div>
+               </div>
              );
            })}
         </div>
@@ -236,6 +277,18 @@ const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkM
                       <div className="space-y-1">
                         <label className="text-[8px] font-black text-slate-400 uppercase">Category</label>
                         <input value={selectedWiki.category} onChange={e => updateWiki(selectedWiki.id, { category: e.target.value })} className="w-full bg-transparent font-black text-sm outline-none border-b dark:border-slate-800 pb-1" />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[8px] font-black text-slate-400 uppercase">Political leaning</label>
+                        <select
+                          value={selectedWiki.politicalLean ?? 'None'}
+                          onChange={e => updateWiki(selectedWiki.id, { politicalLean: (e.target.value || undefined) as PoliticalLean | undefined })}
+                          className={`w-full bg-transparent font-black text-sm outline-none border-b dark:border-slate-800 pb-1 pr-8 ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}
+                        >
+                          {(['None', 'Left', 'Center', 'Right'] as const).map(opt => (
+                            <option key={opt} value={opt}>{opt}</option>
+                          ))}
+                        </select>
                       </div>
                       <div className="space-y-1">
                         <label className="text-[8px] font-black text-slate-400 uppercase">Threat/Valuation Level</label>

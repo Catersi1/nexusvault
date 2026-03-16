@@ -1,8 +1,20 @@
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Globe, MapPin, Search, Loader2, Database, Target, Activity, List, LayoutGrid, ExternalLink } from 'lucide-react';
 import { DocumentData } from '../types';
 import { GeminiService } from '../services/geminiService';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+
+// Fix default marker icon in bundlers (Vite)
+const DefaultIcon = L.icon({
+  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
+  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
+  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
+  iconSize: [25, 41],
+  iconAnchor: [12, 41],
+});
+L.Marker.prototype.options.icon = DefaultIcon;
 
 interface Props {
   documents: DocumentData[];
@@ -14,6 +26,10 @@ const LocationsView: React.FC<Props> = ({ documents, isDarkMode }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
   const [groundedResults, setGroundedResults] = useState<any[]>([]);
+  const mapRef = useRef<HTMLDivElement>(null);
+  const mapInstanceRef = useRef<L.Map | null>(null);
+  const markersRef = useRef<L.Marker[]>([]);
+  const resizeObserverRef = useRef<ResizeObserver | null>(null);
 
   const forensicLocations = useMemo(() => 
     documents.flatMap(doc => 
@@ -23,6 +39,104 @@ const LocationsView: React.FC<Props> = ({ documents, isDarkMode }) => {
 
   const locationsWithCoords = useMemo(() => 
     forensicLocations.filter(loc => (loc.lat !== 0 || loc.lng !== 0)), [forensicLocations]);
+
+  const locationsKey = locationsWithCoords.map(l => `${l.lat},${l.lng},${l.name}`).join(';');
+
+  const MAP_VIEW_KEY = 'nexus_map_view';
+
+  function loadSavedMapView(): { center: [number, number]; zoom: number } | null {
+    try {
+      const raw = localStorage.getItem(MAP_VIEW_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      const lat = Number(parsed?.lat ?? parsed?.center?.[0]);
+      const lng = Number(parsed?.lng ?? parsed?.center?.[1]);
+      const zoom = Number(parsed?.zoom);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(zoom)) return null;
+      if (zoom < 0 || zoom > 19) return null;
+      return { center: [lat, lng], zoom: Math.round(zoom) };
+    } catch {
+      return null;
+    }
+  }
+
+  function saveMapView(center: L.LatLng, zoom: number) {
+    try {
+      localStorage.setItem(MAP_VIEW_KEY, JSON.stringify({
+        lat: center.lat,
+        lng: center.lng,
+        zoom,
+      }));
+    } catch (_) {}
+  }
+
+  useEffect(() => {
+    if (subTab !== 'map' || !mapRef.current) return;
+    const el = mapRef.current;
+    if (mapInstanceRef.current) {
+      mapInstanceRef.current.remove();
+      mapInstanceRef.current = null;
+      markersRef.current = [];
+    }
+    const saved = loadSavedMapView();
+    const initialCenter = saved?.center ?? [20, 0];
+    const initialZoom = saved?.zoom ?? 2;
+
+    const t = setTimeout(() => {
+      if (!mapRef.current) return;
+      const map = L.map(el, { center: initialCenter, zoom: initialZoom });
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+        maxZoom: 19,
+      }).addTo(map);
+      mapInstanceRef.current = map;
+      const markers: L.Marker[] = [];
+      locationsWithCoords.forEach((loc) => {
+        const lat = typeof loc.lat === 'number' ? loc.lat : 0;
+        const lng = typeof loc.lng === 'number' ? loc.lng : 0;
+        const marker = L.marker([lat, lng]).addTo(map);
+        marker.bindPopup(
+          `<div class="text-left text-sm">
+            <p class="font-bold text-rose-600">${escapeHtml(loc.name)}</p>
+            <p class="text-xs text-slate-500">Source: ${escapeHtml(loc.docTitle)}</p>
+            <p class="text-xs font-mono text-indigo-500">${lat.toFixed(4)}, ${lng.toFixed(4)}</p>
+          </div>`
+        );
+        markers.push(marker);
+      });
+      markersRef.current = markers;
+      if (!saved && markers.length > 0) {
+        const group = L.featureGroup(markers);
+        map.fitBounds(group.getBounds().pad(0.15));
+      } else if (!saved) {
+        map.setView([20, 0], 2);
+      }
+      map.on('moveend', () => {
+        saveMapView(map.getCenter(), map.getZoom());
+      });
+      map.invalidateSize();
+      const ro = new ResizeObserver(() => map.invalidateSize());
+      ro.observe(el);
+      resizeObserverRef.current = ro;
+    }, 100);
+    return () => {
+      clearTimeout(t);
+      resizeObserverRef.current?.disconnect();
+      resizeObserverRef.current = null;
+      if (mapInstanceRef.current) {
+        markersRef.current.forEach(m => m.remove());
+        mapInstanceRef.current.remove();
+        mapInstanceRef.current = null;
+        markersRef.current = [];
+      }
+    };
+  }, [subTab, locationsKey]);
+
+  function escapeHtml(text: string): string {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+  }
 
   const handleSearch = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -63,38 +177,20 @@ const LocationsView: React.FC<Props> = ({ documents, isDarkMode }) => {
 
         {subTab === 'map' ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
-             <div className={`lg:col-span-8 h-[500px] md:h-[600px] border rounded-[3rem] relative overflow-hidden ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-300 shadow-inner'}`}>
-                <svg className="absolute inset-0 w-full h-full opacity-10" viewBox="0 0 1000 500" preserveAspectRatio="xMidYMid slice">
-                  <path fill="currentColor" d="M150,150 L200,120 L250,150 L300,180 L350,150 L400,120 L450,150 L500,180 L550,150 L600,120 L650,150 L700,180 L750,150 L800,120 L850,150 L900,180" />
-                  <rect width="100%" height="100%" fill="none" stroke="currentColor" strokeWidth="0.5" strokeDasharray="10 10" />
-                  <g className="text-slate-400">
-                    {Array.from({length: 20}).map((_, i) => <line key={i} x1={i*50} y1="0" x2={i*50} y2="500" stroke="currentColor" strokeWidth="0.1" />)}
-                    {Array.from({length: 10}).map((_, i) => <line key={i} x1="0" y1={i*50} x2="1000" y2={i*50} stroke="currentColor" strokeWidth="0.1" />)}
-                  </g>
-                </svg>
-                
-                <div className="absolute inset-0 opacity-[0.05] bg-[radial-gradient(#000_2px,transparent_2px)] [background-size:40px_40px]"></div>
-                
-                {locationsWithCoords.map((loc, i) => {
-                  const left = ((loc.lng + 180) / 360) * 100;
-                  const top = ((90 - loc.lat) / 180) * 100;
-                  return (
-                    <div key={`${loc.name}-${i}`} className="absolute group z-10" style={{ left: `${left}%`, top: `${top}%` }}>
-                       <div className="relative -translate-x-1/2 -translate-y-1/2">
-                          <div className="w-4 h-4 bg-rose-500 rounded-full border-2 border-white shadow-[0_0_15px_rgba(244,63,94,0.6)] animate-pulse cursor-pointer"></div>
-                          <div className={`absolute bottom-8 left-1/2 -translate-x-1/2 p-4 rounded-2xl border text-[11px] font-bold whitespace-nowrap opacity-0 group-hover:opacity-100 transition-all pointer-events-none z-50 shadow-2xl ${isDarkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-200 text-slate-900'}`}>
-                             <p className="font-black uppercase tracking-tighter text-rose-500">{loc.name}</p>
-                             <p className="text-[9px] text-slate-500 italic mt-1">Source: {loc.docTitle}</p>
-                             <p className="text-[8px] font-mono text-indigo-400 mt-1">{loc.lat.toFixed(4)}, {loc.lng.toFixed(4)}</p>
-                          </div>
-                       </div>
-                    </div>
-                  );
-                })}
-
-                <div className="absolute bottom-10 left-10 p-4 rounded-2xl bg-slate-950/80 text-white text-[10px] font-mono border border-slate-800 backdrop-blur-md z-20">
-                   SIGNAL TRACKING OVERLAY • {locationsWithCoords.length} MAPPED • {forensicLocations.length} TOTAL
+             <div className="lg:col-span-8 relative">
+                <div
+                  ref={mapRef}
+                  className="w-full h-[500px] md:h-[600px] border rounded-[3rem] overflow-hidden bg-slate-200 dark:bg-slate-900 border-slate-300 dark:border-slate-800 z-0 relative"
+                  style={{ minHeight: 400 }}
+                />
+                <div className="absolute bottom-4 left-4 p-3 rounded-xl bg-slate-950/90 text-white text-[10px] font-mono border border-slate-700 backdrop-blur-md z-[1000]">
+                   {locationsWithCoords.length} on map · {forensicLocations.length} total in registry
                 </div>
+                {locationsWithCoords.length === 0 && (
+                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-[999]">
+                    <p className={`text-sm font-bold ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>Run Process on documents with locations to see them on the map. Locations with coordinates will appear as markers.</p>
+                  </div>
+                )}
              </div>
              
              <div className="lg:col-span-4 space-y-10">
