@@ -8,7 +8,9 @@ const OLLAMA_BASE = 'http://127.0.0.1:11434';
 export const LLM_PROVIDER_KEY = 'nexus_llm_provider';
 export const OLLAMA_MODEL_KEY = 'nexus_ollama_model';
 
-export type LLMProvider = 'gemini' | 'ollama' | 'lmstudio';
+// Cloud + local providers. Stored in localStorage under LLM_PROVIDER_KEY.
+// NOTE: New cloud providers (grok, kimi, claude) are configured in Settings.
+export type LLMProvider = 'gemini' | 'ollama' | 'lmstudio' | 'grok' | 'kimi' | 'claude';
 export type OllamaModel = { name: string; modified?: string };
 
 export function getLLMProvider(): LLMProvider {

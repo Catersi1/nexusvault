@@ -3,9 +3,9 @@ import React, { useState, useRef, useEffect } from 'react';
 import { 
   FileText, ArrowLeft, BookOpen, User, Globe, Building, Fingerprint, 
   Plus, CheckCircle2, Info, ListCheck, Milestone, MapPin, Search, FileSearch, Menu, X,
-  ShieldCheck, Zap, Hash, Database, Trash2, Save, ScanLine, Loader2, Calendar, Pencil, ZoomIn, ZoomOut, Cpu, AlertTriangle
+  ShieldCheck, Zap, Hash, Database, Trash2, Save, ScanLine, Loader2, Calendar, Pencil, ZoomIn, ZoomOut, Cpu, AlertTriangle, Languages, Columns
 } from 'lucide-react';
-import { DocumentData, ManualSignal, InformationBit, InfoBitType, PoliticalLean, PriorConvictions, ForensicWiki, TimelineEvent } from '../types';
+import { DocumentData, ManualSignal, InformationBit, InfoBitType, PoliticalLean, PriorConvictions, ForensicWiki, TimelineEvent, EntityRegistry } from '../types';
 import { GeminiService } from '../services/geminiService';
 import {
   extractStructuredData,
@@ -13,6 +13,8 @@ import {
   type ExtractedStructuredData,
   type InitProgressReport,
 } from '../services/llmService';
+import { translateTagalogToEnglish } from '../services/TranslationService';
+import { VaultService } from '../services/vaultService';
 
 function OfflineLlmResultView({ data, isDarkMode }: { data: ExtractedStructuredData; isDarkMode: boolean }) {
   const { summary, entities, keyFacts, structuredFields, tables, rawInsights, raw } = data;
@@ -102,12 +104,17 @@ interface Props {
   isDarkMode: boolean;
   wikis: ForensicWiki[];
   setWikis: React.Dispatch<React.SetStateAction<ForensicWiki[]>>;
+  maxTranslationChunkSize?: number;
 }
 
-const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDarkMode, wikis, setWikis }) => {
+const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDarkMode, wikis, setWikis, maxTranslationChunkSize = 2500 }) => {
   const [viewMode, setViewMode] = useState<'source' | 'transcript'>('transcript');
   const [sidebarMode, setSidebarMode] = useState<'pages' | 'signals' | 'intel' | 'events' | 'locations'>('pages');
   const [showSidebar, setShowSidebar] = useState(false);
+  const [showTranslated, setShowTranslated] = useState(false);
+  const [sideBySideTranslation, setSideBySideTranslation] = useState(false);
+  const [translatingDoc, setTranslatingDoc] = useState(false);
+  const [translationProgress, setTranslationProgress] = useState<string | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   // Form States
@@ -121,6 +128,10 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
   const [offlineLlmProgress, setOfflineLlmProgress] = useState<InitProgressReport | null>(null);
   const [offlineLlmResult, setOfflineLlmResult] = useState<ExtractedStructuredData | null>(null);
   const [webGpuAvailable, setWebGpuAvailable] = useState<boolean | null>(null);
+  const [cleanupFeedback, setCleanupFeedback] = useState<string | null>(null);
+  const [nonEntityPreview, setNonEntityPreview] = useState<ManualSignal[] | null>(null);
+  const [pinningGlobal, setPinningGlobal] = useState<string | null>(null);
+  const [pinnedGlobalIds, setPinnedGlobalIds] = useState<string[]>([]);
 
   useEffect(() => { setEditingSignalId(null); }, [doc?.id]);
   useEffect(() => {
@@ -220,6 +231,83 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
     onUpdateDoc({ ...doc, timeline: currentTimeline.filter(e => e.id !== id) });
   };
 
+  const openNonEntityPreview = () => {
+    const toRemove = (doc.manualSignals ?? []).filter(s => GeminiService.isLikelyNonEntity(s.value));
+    if (toRemove.length === 0) {
+      setCleanupFeedback('No likely non-entities found');
+      setTimeout(() => setCleanupFeedback(null), 2500);
+      return;
+    }
+    setNonEntityPreview(toRemove);
+  };
+
+  const confirmRemoveNonEntities = () => {
+    if (!nonEntityPreview?.length) { setNonEntityPreview(null); return; }
+    const ids = new Set(nonEntityPreview.map(s => s.id));
+    const kept = (doc.manualSignals ?? []).filter(s => !ids.has(s.id));
+    onUpdateDoc({ ...doc, manualSignals: kept });
+    setCleanupFeedback(`Removed ${nonEntityPreview.length} signal${nonEntityPreview.length === 1 ? '' : 's'}`);
+    setTimeout(() => setCleanupFeedback(null), 3500);
+    setNonEntityPreview(null);
+  };
+
+  const handleRemoveLocationEntry = (loc: { name: string; lat: number; lng: number; source: 'extracted' | 'tagged' }) => {
+    if (loc.source === 'extracted') {
+      const nextLocations = (doc.locations ?? []).filter(l => !(l.name === loc.name && l.lat === loc.lat && l.lng === loc.lng));
+      onUpdateDoc({ ...doc, locations: nextLocations });
+    } else {
+      const nextSignals = (doc.manualSignals ?? []).filter(s => !(s.category === 'Location' && s.value === loc.name));
+      onUpdateDoc({ ...doc, manualSignals: nextSignals });
+    }
+  };
+
+  const handlePinToRegistry = async (entry: { id: string; value: string; category: ManualSignal['category'] }) => {
+    if (!entry.value?.trim()) return;
+    try {
+      setPinningGlobal(entry.id);
+      const current = await VaultService.getEntityRegistry();
+      const key = entry.value.trim().toLowerCase();
+      const next: EntityRegistry = {
+        ...current,
+        [key]: {
+          name: entry.value.trim(),
+          category: entry.category,
+          notes: current[key]?.notes,
+        },
+      };
+      await VaultService.saveEntityRegistry(next);
+      setPinnedGlobalIds(prev => (prev.includes(entry.id) ? prev : [...prev, entry.id]));
+      setCleanupFeedback(`Pinned "${entry.value}" as global ${entry.category}`);
+      setTimeout(() => setCleanupFeedback(null), 3000);
+    } catch (e) {
+      console.error(e);
+      setCleanupFeedback('Failed to update entity registry.');
+      setTimeout(() => setCleanupFeedback(null), 3000);
+    } finally {
+      setPinningGlobal(null);
+    }
+  };
+
+  const handleTranslateDoc = async () => {
+    if (!doc?.textContent?.trim() || translatingDoc) return;
+    setTranslatingDoc(true);
+    setTranslationProgress('Loading…');
+    try {
+      const result = await translateTagalogToEnglish(doc.textContent, maxTranslationChunkSize, (phase, pct) => {
+        setTranslationProgress(phase === 'loading' ? `Loading model… ${pct}%` : `Translating… ${pct}%`);
+      });
+      onUpdateDoc({ ...doc, translatedText: result });
+      setShowTranslated(true);
+      setTranslationProgress(null);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setTranslationProgress(`Failed: ${msg.slice(0, 60)}`);
+      setTimeout(() => setTranslationProgress(null), 4000);
+    } finally {
+      setTranslatingDoc(false);
+    }
+  };
+
   const handleOfflineLlmAnalyze = async () => {
     if (!doc?.textContent?.trim() || webGpuAvailable === false) return;
     setOfflineLlmLoading(true);
@@ -303,6 +391,37 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
               <button onClick={() => setViewMode('transcript')} className={`px-3 py-1 rounded-lg text-[8px] font-black uppercase transition-all ${viewMode === 'transcript' ? 'bg-white dark:bg-slate-700 shadow-sm' : 'text-slate-500'}`}>Text</button>
               <button onClick={() => setViewMode('source')} className={`px-3 py-1 rounded-lg text-[8px] font-black uppercase transition-all ${viewMode === 'source' ? 'bg-white dark:bg-slate-700 shadow-sm' : 'text-slate-500'}`}>PDF</button>
            </div>
+           {viewMode === 'transcript' && doc?.textContent?.trim() && (
+             <div className={`flex items-center gap-2 flex-wrap rounded-xl border p-1 ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
+               <button
+                 onClick={() => setShowTranslated(!showTranslated)}
+                 className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[8px] font-black uppercase transition-all ${showTranslated ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30' : 'text-slate-500'}`}
+                 title="Show English translation when available"
+               >
+                 <Languages size={12} /> Translated
+               </button>
+               {showTranslated && (
+                 <button
+                   onClick={() => setSideBySideTranslation(!sideBySideTranslation)}
+                   className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[8px] font-black uppercase transition-all ${sideBySideTranslation ? 'bg-slate-600 text-white' : 'text-slate-500'}`}
+                   title="Original left, translation right"
+                 >
+                   <Columns size={12} /> Side-by-side
+                 </button>
+               )}
+               {showTranslated && !doc.translatedText && (
+                 <button
+                   onClick={handleTranslateDoc}
+                   disabled={translatingDoc}
+                   className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white text-[8px] font-black uppercase"
+                   title="Translate Tagalog to English (offline NLLB)"
+                 >
+                   {translatingDoc ? <Loader2 size={12} className="animate-spin" /> : <Languages size={12} />}
+                   {translatingDoc && translationProgress ? translationProgress.slice(0, 20) : 'Translate this doc'}
+                 </button>
+               )}
+             </div>
+           )}
            <div className={`flex items-center gap-0.5 rounded-xl border ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'}`} title="Document zoom">
              <button onClick={zoomOut} className="p-2 rounded-l-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors" aria-label="Zoom out"><ZoomOut size={14} /></button>
              <button onClick={zoomReset} className="min-w-[2.25rem] py-2 text-[9px] font-black tabular-nums" aria-label="Reset zoom">{docZoom}%</button>
@@ -322,7 +441,9 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
              <button onClick={() => setSidebarMode('pages')} className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'pages' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}>Index</button>
              <button onClick={() => setSidebarMode('signals')} className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'signals' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}>Signals</button>
              <button onClick={() => setSidebarMode('intel')} className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'intel' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}>Intel</button>
-             <button onClick={() => setSidebarMode('events')} className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'events' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}>Events</button>
+             <button onClick={() => setSidebarMode('events')} className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-1 ${sidebarMode === 'events' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}>
+               Events{sortedTimeline.length > 0 ? <span className="min-w-[1.25rem] h-5 px-1 rounded-md bg-indigo-500/80 text-white text-[8px] flex items-center justify-center">{sortedTimeline.length}</span> : null}
+             </button>
              <button onClick={() => setSidebarMode('locations')} className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'locations' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}>Locations</button>
           </div>
 
@@ -375,8 +496,67 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
                     </div>
                  </div>
 
+                 {/* Manual publisher / author override */}
                  <div className="space-y-2 border-t pt-4 border-slate-500/10">
-                    <p className="text-[8px] font-black text-slate-500 uppercase mb-2">Active Signal Ledger ({doc.manualSignals.length})</p>
+                   <p className="text-[8px] font-black text-slate-500 uppercase">Document source fields</p>
+                   <div className="space-y-2">
+                     <div>
+                       <label className="text-[7px] font-black text-slate-500 uppercase block mb-1">Publisher</label>
+                       <input
+                         type="text"
+                         value={doc.publisher ?? ''}
+                         onChange={(e) => onUpdateDoc({ ...doc, publisher: e.target.value })}
+                         placeholder="Organization / outlet…"
+                         className={`w-full p-2 rounded-xl text-[10px] font-medium border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200 shadow-inner'}`}
+                       />
+                     </div>
+                     <div>
+                       <label className="text-[7px] font-black text-slate-500 uppercase block mb-1">Author</label>
+                       <input
+                         type="text"
+                         value={doc.author ?? ''}
+                         onChange={(e) => onUpdateDoc({ ...doc, author: e.target.value })}
+                         placeholder="Person or author name…"
+                         className={`w-full p-2 rounded-xl text-[10px] font-medium border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200 shadow-inner'}`}
+                       />
+                     </div>
+                   </div>
+                 </div>
+
+                 <div className="space-y-2 border-t pt-4 border-slate-500/10">
+                    <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+                      <p className="text-[8px] font-black text-slate-500 uppercase">Active Signal Ledger ({doc.manualSignals.length})</p>
+                      <button
+                        type="button"
+                        onClick={openNonEntityPreview}
+                        className="text-[7px] font-black uppercase text-amber-600 dark:text-amber-400 hover:underline"
+                        title="Preview and remove signals that look like common words, numbers, or section headers"
+                      >
+                        Remove non-entities
+                      </button>
+                    </div>
+                    {nonEntityPreview !== null && (
+                      <div className={`rounded-xl border p-3 space-y-3 ${isDarkMode ? 'bg-slate-900 border-amber-500/40' : 'bg-amber-50 border-amber-300'}`}>
+                        <p className="text-[8px] font-black uppercase text-amber-700 dark:text-amber-400">
+                          Review — {nonEntityPreview.length} item{nonEntityPreview.length === 1 ? '' : 's'} deemed not a person/entity/publisher/author
+                        </p>
+                        <ul className="max-h-32 overflow-y-auto space-y-1">
+                          {nonEntityPreview.map(s => (
+                            <li key={s.id} className="flex items-center gap-2 text-[10px]">
+                              <span className={`font-bold truncate flex-1 ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`} title={s.value}>{s.value}</span>
+                              <span className="text-[8px] font-black text-slate-500 uppercase shrink-0">{s.category}</span>
+                            </li>
+                          ))}
+                        </ul>
+                        <div className="flex gap-2">
+                          <button type="button" onClick={confirmRemoveNonEntities} className="flex-1 py-2 rounded-lg bg-rose-600 text-white text-[9px] font-black uppercase">Remove these {nonEntityPreview.length}</button>
+                          <button type="button" onClick={() => setNonEntityPreview(null)} className="flex-1 py-2 rounded-lg border border-slate-400 text-slate-600 dark:text-slate-400 text-[9px] font-black uppercase">Cancel</button>
+                        </div>
+                      </div>
+                    )}
+                    {cleanupFeedback && (
+                      <p className="text-[9px] font-bold text-emerald-600 dark:text-emerald-400 py-1">{cleanupFeedback}</p>
+                    )}
                     {[...(doc.manualSignals ?? [])].sort((a, b) => (a.value || '').localeCompare(b.value || '', undefined, { sensitivity: 'base' })).map(sig => {
                       const hasLean = sig.politicalBias !== undefined;
                       const hasTrust = sig.trustScore !== undefined;
@@ -385,7 +565,7 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
                       return (
                       <div key={sig.id} className={`p-2.5 rounded-lg border space-y-2 ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-white border-slate-100 shadow-sm'}`}>
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
                             <span 
                               className={`flex-shrink-0 w-2 h-2 rounded-full ${isComplete ? 'bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.6)]' : 'bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.6)]'}`}
                               title={isComplete ? 'Political lean and trust set' : 'Set political lean and trust'}
@@ -411,16 +591,21 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
                                 </div>
                               </div>
                             ) : (
-                              <div className="min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => startEditingSignal(sig)}
+                                className="min-w-0 flex-1 text-left rounded p-1 -m-1 hover:bg-indigo-500/10 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500/50 focus:ring-inset"
+                                title="Click to edit subject or change type"
+                              >
                                 <p className="text-[10px] font-black truncate">{sig.value}</p>
                                 <p className="text-[7px] font-bold text-slate-500 uppercase">{sig.category}</p>
-                              </div>
+                              </button>
                             )}
                           </div>
                           {!isEditing && (
                             <div className="flex items-center gap-0.5 flex-shrink-0">
-                              <button onClick={() => startEditingSignal(sig)} className="p-1.5 text-slate-400 hover:text-indigo-500 transition-colors" title="Edit subject"><Pencil size={12} /></button>
-                              <button onClick={() => removeSignal(sig.id)} className="p-1.5 text-slate-400 hover:text-rose-500 transition-colors" title="Remove"><Trash2 size={12} /></button>
+                              <button onClick={(e) => { e.stopPropagation(); startEditingSignal(sig); }} className="p-1.5 text-slate-400 hover:text-indigo-500 transition-colors" title="Edit subject"><Pencil size={12} /></button>
+                              <button onClick={(e) => { e.stopPropagation(); removeSignal(sig.id); }} className="p-1.5 text-slate-400 hover:text-rose-500 transition-colors" title="Remove"><Trash2 size={12} /></button>
                             </div>
                           )}
                         </div>
@@ -456,6 +641,19 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
                               <option value="No">No</option>
                             </select>
                           </div>
+                          <button
+                            type="button"
+                            onClick={() => handlePinToRegistry({ id: sig.id, value: sig.value, category: sig.category })}
+                            disabled={pinningGlobal === sig.id || pinnedGlobalIds.includes(sig.id)}
+                            className="px-2 py-1 rounded-lg text-[7px] font-black uppercase border border-indigo-500/50 text-indigo-500 hover:bg-indigo-500/10 disabled:opacity-50"
+                            title="Pin this subject as a global default type for future documents"
+                          >
+                            {pinnedGlobalIds.includes(sig.id)
+                              ? 'Pinned'
+                              : pinningGlobal === sig.id
+                              ? 'Saving…'
+                              : 'Pin global'}
+                          </button>
                         </div>
                         )}
                       </div>
@@ -523,7 +721,12 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
                       </div>
                     </div>
                   ))}
-                  {sortedTimeline.length === 0 && <p className="text-[8px] text-slate-500 uppercase text-center py-4">No events yet</p>}
+                  {sortedTimeline.length === 0 && (
+                    <p className="text-[8px] text-slate-500 text-center py-4">
+                      <span className="uppercase font-black block mb-1">No events yet</span>
+                      Run <strong>Process</strong> in Library to detect dates and events from the document, or add them above.
+                    </p>
+                  )}
                 </div>
               </div>
             ) : sidebarMode === 'locations' ? (
@@ -535,21 +738,45 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
                   {readerLocationsCombined.length === 0 ? (
                     <p className="text-[8px] text-slate-500 uppercase text-center py-4">No locations yet. Run Process to extract, or tag in Signals.</p>
                   ) : (
-                    readerLocationsCombined.map((loc, i) => (
-                      <div key={i} className={`p-2.5 rounded-lg border ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-white border-slate-100 shadow-sm'}`}>
-                        <div className="flex items-center gap-2">
-                          <MapPin size={12} className="text-rose-500 flex-shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-[10px] font-bold truncate">{loc.name}</p>
-                            {loc.source === 'extracted' && (loc.lat !== 0 || loc.lng !== 0) ? (
-                              <p className="text-[8px] font-mono text-indigo-500">{loc.lat.toFixed(4)}, {loc.lng.toFixed(4)}</p>
-                            ) : loc.source === 'tagged' ? (
-                              <p className="text-[7px] font-black text-slate-400 uppercase">Tagged</p>
-                            ) : null}
+                    readerLocationsCombined.map((loc, i) => {
+                      const rowId = `${loc.source}-${loc.name}-${i}`;
+                      const isPinned = pinnedGlobalIds.includes(rowId);
+                      const isSaving = pinningGlobal === rowId;
+                      return (
+                        <div key={rowId} className={`p-2.5 rounded-lg border flex items-center justify-between gap-2 ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-white border-slate-100 shadow-sm'}`}>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <MapPin size={12} className="text-rose-500 flex-shrink-0" />
+                            <div className="min-w-0">
+                              <p className="text-[10px] font-bold truncate">{loc.name}</p>
+                              {loc.source === 'extracted' && (loc.lat !== 0 || loc.lng !== 0) ? (
+                                <p className="text-[8px] font-mono text-indigo-500">{loc.lat.toFixed(4)}, {loc.lng.toFixed(4)}</p>
+                              ) : loc.source === 'tagged' ? (
+                                <p className="text-[7px] font-black text-slate-400 uppercase">Tagged</p>
+                              ) : null}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 flex-shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handlePinToRegistry({ id: rowId, value: loc.name, category: 'Location' })}
+                              disabled={isSaving || isPinned}
+                              className="px-2 py-1 rounded-lg text-[7px] font-black uppercase border border-indigo-500/50 text-indigo-500 hover:bg-indigo-500/10 disabled:opacity-50"
+                              title="Pin this location name as a global Location for future documents"
+                            >
+                              {isPinned ? 'Pinned' : isSaving ? 'Saving…' : 'Pin global'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveLocationEntry(loc)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10"
+                              title="Remove this location from this document"
+                            >
+                              <Trash2 size={12} />
+                            </button>
                           </div>
                         </div>
-                      </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               </div>
@@ -561,9 +788,14 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
         <div
           ref={scrollContainerRef}
           className={`flex-1 overflow-y-auto overflow-x-auto scrollbar-hide ${isDarkMode ? 'bg-slate-950' : 'bg-slate-50'}`}
-          style={{ zoom: docZoom / 100 } as React.CSSProperties}
         >
-          <div className="max-w-3xl mx-auto py-6 md:py-12 px-4 md:px-8">
+          <div
+            className="max-w-3xl mx-auto py-6 md:py-12 px-4 md:px-8"
+            style={{
+              transform: `scale(${docZoom / 100})`,
+              transformOrigin: 'top center',
+            } as React.CSSProperties}
+          >
             {offlineLlmLoading && offlineLlmProgress && (
               <div className={`mb-6 p-4 rounded-2xl border ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
                 <p className="text-[10px] font-bold text-slate-500 uppercase mb-2">Loading model / inference</p>
@@ -584,22 +816,58 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
                 <OfflineLlmResultView data={offlineLlmResult} isDarkMode={isDarkMode} />
               </div>
             )}
+            
             <div className={`p-6 md:p-12 rounded-3xl md:rounded-[3rem] border shadow-2xl transition-all ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-100'}`}>
               <div className="space-y-8 md:space-y-12">
                  {viewMode === 'transcript' ? (
-                   doc.textContent.split('[PAGE').map((chunk, i) => {
-                     if (!chunk.trim()) return null;
-                     const pageMatch = chunk.match(/^ (\d+)\]/);
-                     const pageNum = pageMatch ? pageMatch[1] : i;
-                     return (
-                       <div key={i} id={`page-marker-${pageNum}`} className="relative">
-                         <div className="absolute -left-4 md:-left-12 top-0 text-[10px] font-black text-indigo-500/40 font-mono">{pageNum}</div>
-                         <div className={`whitespace-pre-wrap font-sans text-sm md:text-base leading-relaxed tracking-tight ${isDarkMode ? 'text-slate-300' : 'text-slate-600'}`}>
-                           {chunk.replace(/^ \d+\]/, '').trim()}
+                   showTranslated && !doc.translatedText ? (
+                     <div className={`py-8 rounded-2xl border ${isDarkMode ? 'bg-slate-800/50 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
+                       <p className="text-sm text-center text-slate-500 dark:text-slate-400 mb-4">No translation yet. Enable &quot;Auto-translate Tagalog docs&quot; in Settings and run Process, or click <strong>Translate this doc</strong> above.</p>
+                       <p className="text-[10px] text-center text-slate-400">Offline NLLB (Tagalog → English). First run may download the model.</p>
+                     </div>
+                   ) : sideBySideTranslation && doc.translatedText ? (
+                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                       <div>
+                         <p className="text-[9px] font-black uppercase text-slate-500 mb-2">Original</p>
+                         {doc.textContent.split('[PAGE').map((chunk, i) => {
+                           if (!chunk.trim()) return null;
+                           const pageMatch = chunk.match(/^ (\d+)\]/);
+                           const pageNum = pageMatch ? pageMatch[1] : i;
+                           return (
+                             <div key={i} className="relative mb-4">
+                               <div className="text-[10px] font-black text-indigo-500/40 font-mono mb-1">Page {pageNum}</div>
+                               <div className={`whitespace-pre-wrap font-sans text-sm leading-relaxed ${isDarkMode ? 'text-slate-300' : 'text-slate-600'}`}>
+                                 {chunk.replace(/^ \d+\]/, '').trim()}
+                               </div>
+                             </div>
+                           );
+                         })}
+                       </div>
+                       <div>
+                         <p className="text-[9px] font-black uppercase text-amber-600 dark:text-amber-400 mb-2">Translated (English)</p>
+                         <div className={`whitespace-pre-wrap font-sans text-sm leading-relaxed ${isDarkMode ? 'text-slate-300' : 'text-slate-600'}`}>
+                           {doc.translatedText}
                          </div>
                        </div>
-                     );
-                   })
+                     </div>
+                   ) : (
+                     (() => {
+                       const content = showTranslated && doc.translatedText ? doc.translatedText : doc.textContent;
+                       return content.split('[PAGE').map((chunk, i) => {
+                         if (!chunk.trim()) return null;
+                         const pageMatch = chunk.match(/^ (\d+)\]/);
+                         const pageNum = pageMatch ? pageMatch[1] : i;
+                         return (
+                           <div key={i} id={`page-marker-${pageNum}`} className="relative">
+                             <div className="absolute -left-4 md:-left-12 top-0 text-[10px] font-black text-indigo-500/40 font-mono">{pageNum}</div>
+                             <div className={`whitespace-pre-wrap font-sans text-sm md:text-base leading-relaxed tracking-tight ${isDarkMode ? 'text-slate-300' : 'text-slate-600'}`}>
+                               {chunk.replace(/^ \d+\]/, '').trim()}
+                             </div>
+                           </div>
+                         );
+                       });
+                     })()
+                   )
                  ) : (
                    doc.pagePreviews.map((p, i) => (
                      <div key={i} id={`page-image-${i+1}`} className="w-full rounded-2xl border-2 shadow-xl overflow-hidden dark:border-slate-800">

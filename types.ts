@@ -142,6 +142,8 @@ export interface DocumentData {
   aiContext: string;
   manualContext: string;
   textContent: string;
+  /** English translation of textContent when doc is Tagalog-heavy (offline NLLB). */
+  translatedText?: string;
   manualSummary: string;
   pagePreviews: string[]; 
   entities: Entity[];
@@ -181,6 +183,33 @@ export interface RagChunk {
   category?: string;
   order?: number;
 }
+
+/** Vector RAG chunk stored in IndexedDB for LM Studio context retrieval. */
+export type RagChunkType = 'text' | 'signal' | 'wiki' | 'event' | 'hypothesis';
+
+export interface RagVectorChunkMetadata {
+  docId?: string;
+  type: RagChunkType;
+  importance?: number;
+}
+
+export interface RagVectorChunk {
+  id: string;
+  /** Stored as number[] for IndexedDB/JSON compatibility. */
+  vector: number[];
+  text: string;
+  metadata: RagVectorChunkMetadata;
+}
+
+/** Global registry entry for an entity/subject name across the vault. */
+export interface EntityRegistryEntry {
+  name: string;
+  category: ManualSignal['category'];
+  notes?: string;
+}
+
+/** Map of normalized name -> registry entry. */
+export type EntityRegistry = Record<string, EntityRegistryEntry>;
 
 /** Which canvas graph tool is active; each has its own tab and nodes/links. */
 export type CanvasGraphType =

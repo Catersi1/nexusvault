@@ -1,11 +1,13 @@
 
-import { DocumentData, CaseLogic, CanvasNode, CanvasLink, BountyQuestion, ForensicWiki, RagChunk } from "../types";
+import { DocumentData, CaseLogic, CanvasNode, CanvasLink, BountyQuestion, ForensicWiki, RagChunk, RagVectorChunk, EntityRegistry } from "../types";
 
-const DB_NAME = "DocuMind_Forensic_Vault_v2"; 
-const DB_VERSION = 2;
+const DB_NAME = "DocuMind_Forensic_Vault_v2";
+const DB_VERSION = 4;
 const STORE_DOCS = "documents";
 const STORE_STATE = "projectState";
 const STORE_PDF_FILES = "pdfFiles";
+const STORE_RAG_CHUNKS = "ragChunks";
+const STORE_LLM_CACHE = "llmCache";
 const MIRROR_PREFIX = "nexus_vault_mirror_";
 const UNLOAD_BACKUP_KEY = "nexus_unload_backup";
 const UNLOAD_BACKUP_MAX_BYTES = 4 * 1024 * 1024; // 4MB to stay under localStorage limits
@@ -39,6 +41,12 @@ export class VaultService {
         }
         if (!db.objectStoreNames.contains(STORE_PDF_FILES)) {
           db.createObjectStore(STORE_PDF_FILES);
+        }
+        if (!db.objectStoreNames.contains(STORE_RAG_CHUNKS)) {
+          db.createObjectStore(STORE_RAG_CHUNKS, { keyPath: "id" });
+        }
+        if (!db.objectStoreNames.contains(STORE_LLM_CACHE)) {
+          db.createObjectStore(STORE_LLM_CACHE, { keyPath: "key" });
         }
       };
 
@@ -103,12 +111,54 @@ export class VaultService {
 
   static async getAllDocuments(): Promise<DocumentData[]> {
     try {
-      const docs = await this.executeTransaction(STORE_DOCS, "readonly", (tx) => 
+      const docs = await this.executeTransaction(STORE_DOCS, "readonly", (tx) =>
         tx.objectStore(STORE_DOCS).getAll()
       );
       return docs as DocumentData[];
     } catch (e) {
       return [];
+    }
+  }
+
+  /** Vector RAG chunks for LM Studio context retrieval. */
+  static async addRagChunk(chunk: RagVectorChunk): Promise<void> {
+    await this.executeTransaction(STORE_RAG_CHUNKS, "readwrite", (tx) =>
+      tx.objectStore(STORE_RAG_CHUNKS).put(chunk)
+    );
+  }
+
+  static async getRagChunks(): Promise<RagVectorChunk[]> {
+    try {
+      const chunks = await this.executeTransaction(STORE_RAG_CHUNKS, "readonly", (tx) =>
+        tx.objectStore(STORE_RAG_CHUNKS).getAll()
+      );
+      return (chunks ?? []) as RagVectorChunk[];
+    } catch {
+      return [];
+    }
+  }
+
+  static async clearRagChunks(): Promise<void> {
+    await this.executeTransaction(STORE_RAG_CHUNKS, "readwrite", (tx) =>
+      tx.objectStore(STORE_RAG_CHUNKS).clear()
+    );
+  }
+
+  /** LLM response cache (key = hash(query+context), value = response JSON). */
+  static async saveLlmCache(key: string, value: unknown): Promise<void> {
+    await this.executeTransaction(STORE_LLM_CACHE, "readwrite", (tx) =>
+      tx.objectStore(STORE_LLM_CACHE).put({ key, value })
+    );
+  }
+
+  static async getLlmCache<T = unknown>(key: string): Promise<T | null> {
+    try {
+      const row = await this.executeTransaction(STORE_LLM_CACHE, "readonly", (tx) =>
+        tx.objectStore(STORE_LLM_CACHE).get(key)
+      );
+      return row?.value != null ? (row.value as T) : null;
+    } catch {
+      return null;
     }
   }
 
@@ -140,10 +190,13 @@ export class VaultService {
     const docs = await this.getAllDocuments();
     const caseLogic = await this.getProjectState("caseLogic");
     const canvas = await this.getProjectState("canvas");
+    const graph = await this.getProjectState("graph");
+    const settings = await this.getProjectState("settings");
     const wikis = await this.getProjectState("wikis");
     const bounties = await this.getProjectState("bounties");
     const ragChunks = await this.getProjectState<RagChunk[]>("ragChunks");
-    return JSON.stringify({ documents: docs, caseLogic, canvas, wikis, bounties, ragChunks });
+    const entityRegistry = await this.getProjectState<EntityRegistry>("entityRegistry");
+    return JSON.stringify({ documents: docs, caseLogic, canvas, graph, settings, wikis, bounties, ragChunks, entityRegistry });
   }
 
   static async importVault(jsonString: string): Promise<void> {
@@ -159,9 +212,12 @@ export class VaultService {
     if (bundle.documents) bundle.documents.forEach((d: any) => docStore.put(d));
     if (bundle.caseLogic) stateStore.put(bundle.caseLogic, "caseLogic");
     if (bundle.canvas) stateStore.put(bundle.canvas, "canvas");
+    if (bundle.graph) stateStore.put(bundle.graph, "graph");
+    if (bundle.settings) stateStore.put(bundle.settings, "settings");
     if (bundle.wikis) stateStore.put(bundle.wikis, "wikis");
     if (bundle.bounties) stateStore.put(bundle.bounties, "bounties");
     if (bundle.ragChunks) stateStore.put(bundle.ragChunks, "ragChunks");
+    if (bundle.entityRegistry) stateStore.put(bundle.entityRegistry, "entityRegistry");
 
     return new Promise((res) => {
       tx.oncomplete = () => {
@@ -180,7 +236,7 @@ export class VaultService {
   }
 
   /** Save current state to localStorage synchronously on page unload so we can restore after refresh. */
-  static saveUnloadBackup(payload: { documents: DocumentData[]; caseLogic?: CaseLogic | null; canvas?: { nodes: any[]; links: any[] } | null; wikis?: ForensicWiki[] | null; bounties?: BountyQuestion[] | null; ragChunks?: RagChunk[] | null }): void {
+  static saveUnloadBackup(payload: { documents: DocumentData[]; caseLogic?: CaseLogic | null; canvas?: { nodes: any[]; links: any[] } | null; wikis?: ForensicWiki[] | null; bounties?: BountyQuestion[] | null; ragChunks?: RagChunk[] | null; graphSerialized?: unknown }): void {
     try {
       const json = JSON.stringify(payload);
       if (json.length > UNLOAD_BACKUP_MAX_BYTES) return;
@@ -200,7 +256,7 @@ export class VaultService {
     }
   }
 
-  static getUnloadBackupFull(): { documents: DocumentData[]; caseLogic?: CaseLogic; canvas?: { nodes: any[]; links: any[] }; wikis?: ForensicWiki[]; bounties?: BountyQuestion[]; ragChunks?: RagChunk[] } | null {
+  static getUnloadBackupFull(): { documents: DocumentData[]; caseLogic?: CaseLogic; canvas?: { nodes: any[]; links: any[] }; wikis?: ForensicWiki[]; bounties?: BountyQuestion[]; ragChunks?: RagChunk[]; graphSerialized?: unknown } | null {
     try {
       const raw = localStorage.getItem(UNLOAD_BACKUP_KEY);
       if (!raw) return null;
@@ -208,6 +264,20 @@ export class VaultService {
     } catch {
       return null;
     }
+  }
+
+  /** Global entity registry: normalized name -> entity entry. */
+  static async getEntityRegistry(): Promise<EntityRegistry> {
+    try {
+      const reg = await this.getProjectState<EntityRegistry>("entityRegistry");
+      return reg || {};
+    } catch {
+      return {};
+    }
+  }
+
+  static async saveEntityRegistry(registry: EntityRegistry): Promise<void> {
+    await this.saveProjectState("entityRegistry", registry);
   }
 
   static clearUnloadBackup(): void {

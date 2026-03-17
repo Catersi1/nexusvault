@@ -54,11 +54,13 @@ export interface LmStudioAnalysisResult {
 /**
  * Send document text + page images to LM Studio vision endpoint for extraction.
  * Used when "Run AI" is run with LM Studio as the provider (OCR remains PDF.js; this is the AI analysis step).
+ * Optional ragContext: when RAG is enabled, prepended as "Use ONLY this context" for better grounding.
  */
 export async function analyzeDocumentWithLmStudio(
   filename: string,
   textContent: string,
-  pagePreviews: string[] = []
+  pagePreviews: string[] = [],
+  ragContext?: string
 ): Promise<LmStudioAnalysisResult> {
   const base = getBaseUrl();
   if (!base) throw new Error('LM Studio API URL not set. Configure it in Settings.');
@@ -74,7 +76,11 @@ export async function analyzeDocumentWithLmStudio(
       image_url: { url: dataUrl },
     }));
 
-  const textPrompt = `You are a forensic document analyst. Extract structured information from this document.
+  const ragBlock = (ragContext?.trim())
+    ? `Use ONLY this context (vault summaries and signals) to inform your extraction. Do not contradict it.\n---\n${ragContext.slice(0, 12000)}\n---\n\n`
+    : '';
+
+  const textPrompt = `You are a forensic document analyst. Extract structured information from this document.${ragBlock}
 
 Document filename: "${filename}"
 
@@ -201,13 +207,18 @@ Master hypothesis:`;
   return out || 'Inconclusive results.';
 }
 
-/** Generate forensic wiki profile (bio, keySignals, valuation). Same role as Gemini/Ollama. */
+/** Generate forensic wiki profile (bio, keySignals, valuation). Same role as Gemini/Ollama. Optional ragContext from RAG retrieval. */
 export async function generateForensicWikiLmStudio(
   personName: string,
-  docContexts: string[]
+  docContexts: string[],
+  ragContext?: string
 ): Promise<{ bio: string; keySignals: string[]; valuation: number }> {
   const context = docContexts.join('\n---\n').slice(0, 12000);
-  const prompt = `You are a forensic analyst. Generate a short forensic profile for the person/entity "${personName}" based only on the following document excerpts. Reply with valid JSON only, no markdown, with these exact keys:
+  const ragBlock = (ragContext?.trim())
+    ? `Use ONLY this context (vault intel) to inform the profile. Do not contradict it.\n---\n${ragContext.slice(0, 8000)}\n---\n\n`
+    : '';
+  const prompt = `You are a forensic analyst. Generate a short forensic profile for the person/entity "${personName}" based only on the following document excerpts.${ragBlock}
+Reply with valid JSON only, no markdown, with these exact keys:
 - "bio": string (2-4 sentences summary)
 - "keySignals": array of strings (3-6 bullet points)
 - "valuation": number (0-100 threat/importance score)
@@ -227,5 +238,44 @@ JSON:`;
     };
   } catch {
     return { bio: text.slice(0, 1000), keySignals: [], valuation: 0 };
+  }
+}
+
+/** Relation format for knowledge graph edges. */
+export type ExtractedRelation = { source: string; target: string; type: string; evidence?: string };
+
+/**
+ * Extract relations between entities from document text for the knowledge graph.
+ * Prompt LM Studio to return a JSON array of { source, target, type, evidence }.
+ */
+export async function extractRelationsFromDocumentLmStudio(
+  documentTitle: string,
+  textContent: string
+): Promise<ExtractedRelation[]> {
+  const text = (textContent || '').trim().slice(0, 16000);
+  const prompt = `You are a forensic analyst. From the following document, extract relationships between people and organizations as a JSON array. Each item must have: "source" (person or org name), "target" (person or org name), "type" (e.g. appointed, threatened, reported, worked_with, supervised, member_of), and optionally "evidence" (short quote or snippet). Use exact names as they appear. Reply with valid JSON only: an array of objects, no markdown, no code fence.
+
+Document: "${documentTitle}"
+
+Text:
+${text}
+
+JSON array of relations:`;
+  const raw = await lmStudioChat(prompt, { temperature: 0.1, max_tokens: 2048 });
+  try {
+    const cleaned = raw.replace(/^[\s\S]*?\[/, '[').replace(/\][\s\S]*$/, ']');
+    const arr = JSON.parse(cleaned) as unknown[];
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter((r): r is Record<string, unknown> => r != null && typeof r === 'object')
+      .map(r => ({
+        source: String(r.source ?? '').trim(),
+        target: String(r.target ?? '').trim(),
+        type: String(r.type ?? 'related').trim() || 'related',
+        evidence: typeof r.evidence === 'string' ? r.evidence.trim().slice(0, 300) : undefined,
+      }))
+      .filter(r => r.source.length >= 2 && r.target.length >= 2);
+  } catch {
+    return [];
   }
 }

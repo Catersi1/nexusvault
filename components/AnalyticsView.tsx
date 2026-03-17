@@ -1,15 +1,16 @@
-
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { 
   BarChart3, ShieldAlert, User, Users, Globe, Building, BookOpen, Fingerprint, 
-  Calendar, Hash, Activity, Zap, TrendingUp, Search, UserPlus, FileSearch, ShieldCheck 
+  Calendar, Hash, Activity, Zap, TrendingUp, Search, UserPlus, FileSearch, ShieldCheck, Trash2 
 } from 'lucide-react';
 import { DocumentData, ManualSignal, ForensicWiki } from '../types';
+import { GeminiService } from '../services/geminiService';
 
 interface Props {
   documents: DocumentData[];
   wikis: ForensicWiki[];
   isDarkMode: boolean;
+  onUpdateDoc?: (doc: DocumentData) => void;
 }
 
 // Deterministic color from name (HSL hue)
@@ -20,9 +21,29 @@ const nameToColor = (name: string, index: number): string => {
   return `hsl(${hue}, 65%, 52%)`;
 };
 
-const AnalyticsView: React.FC<Props> = ({ documents, wikis, isDarkMode }) => {
-  
+const AnalyticsView: React.FC<Props> = ({ documents, wikis, isDarkMode, onUpdateDoc }) => {
+  const [cleanupPreview, setCleanupPreview] = useState<{ doc: DocumentData; toRemove: ManualSignal[] }[] | null>(null);
+
   const PIE_CATEGORIES: ManualSignal['category'][] = ['Person', 'Entity', 'Author', 'Publisher'];
+
+  const openCleanupPreview = () => {
+    const list: { doc: DocumentData; toRemove: ManualSignal[] }[] = [];
+    documents.forEach(doc => {
+      const toRemove = (doc.manualSignals ?? []).filter(s => GeminiService.isLikelyNonEntity(s.value));
+      if (toRemove.length > 0) list.push({ doc, toRemove });
+    });
+    setCleanupPreview(list.length > 0 ? list : []);
+  };
+
+  const confirmCleanup = () => {
+    if (!cleanupPreview?.length || !onUpdateDoc) { setCleanupPreview(null); return; }
+    cleanupPreview.forEach(({ doc, toRemove }) => {
+      const ids = new Set(toRemove.map(s => s.id));
+      const kept = (doc.manualSignals ?? []).filter(s => !ids.has(s.id));
+      onUpdateDoc({ ...doc, manualSignals: kept });
+    });
+    setCleanupPreview(null);
+  };
 
   // Per-category pie data: each category gets its own list of { name, count, key }
   const pieDataByCategory = useMemo(() => {
@@ -108,10 +129,52 @@ const AnalyticsView: React.FC<Props> = ({ documents, wikis, isDarkMode }) => {
 
         {/* PIE CHARTS: one per category (Person, Entity, Author, Publisher) */}
         <section className={`p-8 md:p-12 border rounded-[4rem] relative overflow-hidden ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-xl'}`}>
-          <div className="flex items-center gap-3 mb-6">
-            <h3 className="text-xs font-black uppercase tracking-widest text-indigo-500 flex items-center gap-3"><Users size={18} /> Subjects by type</h3>
-            <span className="text-[9px] font-black text-slate-500 uppercase">One pie chart per group — doc count per subject</span>
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+            <div className="flex items-center gap-3">
+              <h3 className="text-xs font-black uppercase tracking-widest text-indigo-500 flex items-center gap-3"><Users size={18} /> Subjects by type</h3>
+              <span className="text-[9px] font-black text-slate-500 uppercase">One pie chart per group — doc count per subject</span>
+            </div>
+            {onUpdateDoc && (
+              <button
+                type="button"
+                onClick={openCleanupPreview}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl text-[9px] font-black uppercase border border-amber-500/50 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 transition-colors"
+                title="Preview and remove subjects that look like common words, numbers, or section headers across all documents"
+              >
+                <Trash2 size={14} /> Clean non-entities
+              </button>
+            )}
           </div>
+          {cleanupPreview !== null && (
+            <div className={`mb-6 p-6 rounded-2xl border ${isDarkMode ? 'bg-amber-950/30 border-amber-500/40' : 'bg-amber-50 border-amber-300'}`}>
+              {cleanupPreview.length === 0 ? (
+                <>
+                  <p className="text-sm font-bold text-amber-800 dark:text-amber-200">No likely non-entities found across any document.</p>
+                  <button type="button" onClick={() => setCleanupPreview(null)} className="mt-3 px-4 py-2 rounded-xl border border-slate-400 text-slate-600 dark:text-slate-400 text-[10px] font-black uppercase">Close</button>
+                </>
+              ) : (
+                <>
+                  <p className="text-[10px] font-black uppercase text-amber-800 dark:text-amber-200 mb-3">
+                    Review — {cleanupPreview.reduce((s, { toRemove }) => s + toRemove.length, 0)} signal(s) across {cleanupPreview.length} document(s) deemed not a person/entity/publisher/author
+                  </p>
+                  <ul className="max-h-48 overflow-y-auto space-y-2 mb-4">
+                    {cleanupPreview.map(({ doc, toRemove }) => (
+                      <li key={doc.id} className={`p-3 rounded-xl ${isDarkMode ? 'bg-slate-900/50' : 'bg-white/80'}`}>
+                        <span className="text-[9px] font-black text-slate-500 block mb-1">{doc.title?.replace(/^.*[/\\]/, '') ?? doc.id}</span>
+                        {toRemove.map(s => (
+                          <span key={s.id} className="inline-block mr-2 mb-1 px-2 py-0.5 rounded text-[9px] font-bold bg-amber-500/20">{s.value}</span>
+                        ))}
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="flex gap-3">
+                    <button type="button" onClick={confirmCleanup} className="flex-1 py-2.5 rounded-xl bg-rose-600 text-white text-[10px] font-black uppercase">Remove these</button>
+                    <button type="button" onClick={() => setCleanupPreview(null)} className="flex-1 py-2.5 rounded-xl border border-slate-400 text-slate-600 dark:text-slate-400 text-[10px] font-black uppercase">Cancel</button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
             {PIE_CATEGORIES.map((category) => {
               const data = pieDataByCategory[category];

@@ -3,15 +3,22 @@ import React, { useState, useMemo, useRef } from 'react';
 import { Users, User, ShieldCheck, Sparkles, DollarSign, Database, FileText, ExternalLink, RefreshCw, Bookmark, Upload, Link2, Camera, Plus, Trash2, ShieldAlert, Heart, Zap, Crosshair, X, Search, Image } from 'lucide-react';
 import { ForensicWiki, DocumentData, StanceType, ForensicRelationship, PoliticalLean } from '../types';
 import { GeminiService } from '../services/geminiService';
-import { getLLMProvider, getOllamaModel, generateForensicWikiOllama } from '../services/ollamaService';
-import { generateForensicWikiLmStudio } from '../services/lmStudioService';
+import { getLLMProvider, getOllamaModel, generateForensicWikiOllama, ollamaAvailable } from '../services/ollamaService';
+import { generateForensicWikiLmStudio, checkLmStudioConnection } from '../services/lmStudioService';
+import { generateForensicWikiGrok } from '../services/GrokService';
+import { generateForensicWikiKimi } from '../services/KimiService';
+import { generateForensicWikiClaude } from '../services/ClaudeService';
 import { loadRegistryHidden, saveRegistryHidden } from '../services/registryHidden';
+import { retrieve } from '../services/RagService';
 
 interface Props {
   wikis: ForensicWiki[];
   setWikis: React.Dispatch<React.SetStateAction<ForensicWiki[]>>;
   documents: DocumentData[];
   isDarkMode: boolean;
+  ragEnabled?: boolean;
+  maxRagChunks?: number;
+  minimizeApiCalls?: boolean;
 }
 
 const STANCE_COLORS: Record<StanceType, string> = {
@@ -21,7 +28,7 @@ const STANCE_COLORS: Record<StanceType, string> = {
   'Neutral': 'text-slate-500 bg-slate-500/10 border-slate-500/20'
 };
 
-const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkMode }) => {
+const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkMode, ragEnabled = false, maxRagChunks = 8, minimizeApiCalls = false }) => {
   const [isGenerating, setIsGenerating] = useState<string | null>(null);
   const [isSearchingImages, setIsSearchingImages] = useState(false);
   const [selectedWikiId, setSelectedWikiId] = useState<string | null>(null);
@@ -125,11 +132,37 @@ const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkM
       const associatedDocs = documents.filter(d => d.manualSignals.some(s => s.value === name));
       const contexts = associatedDocs.map(d => d.aiContext || d.textContent.substring(0, 500));
       const provider = getLLMProvider();
+      let ragContext: string | undefined;
+      if ((provider === 'lmstudio' || provider === 'gemini' || provider === 'grok' || provider === 'kimi' || provider === 'claude') && ragEnabled) {
+        try {
+          const query = `${name} ${contexts.join(' ').slice(0, 1000)}`;
+          const { contextString } = await retrieve(query, maxRagChunks);
+          ragContext = contextString;
+        } catch (_) { /* non-fatal */ }
+      }
       let result: { bio?: string; keySignals?: string[]; valuation?: number };
       if (provider === 'ollama') {
         result = await generateForensicWikiOllama(getOllamaModel(), name, contexts);
       } else if (provider === 'lmstudio') {
-        result = await generateForensicWikiLmStudio(name, contexts);
+        result = await generateForensicWikiLmStudio(name, contexts, ragContext);
+      } else if (provider === 'grok') {
+        result = await generateForensicWikiGrok(name, contexts, ragContext);
+      } else if (provider === 'kimi') {
+        result = await generateForensicWikiKimi(name, contexts, ragContext);
+      } else if (provider === 'claude') {
+        result = await generateForensicWikiClaude(name, contexts, ragContext);
+      } else if (provider === 'gemini' && minimizeApiCalls) {
+        try {
+          if (await ollamaAvailable()) {
+            result = await generateForensicWikiOllama(getOllamaModel(), name, contexts);
+          } else {
+            const lm = await checkLmStudioConnection();
+            if (lm.ok) result = await generateForensicWikiLmStudio(name, contexts, ragContext);
+            else result = await GeminiService.generateForensicWiki(name, contexts);
+          }
+        } catch (_) {
+          result = await GeminiService.generateForensicWiki(name, contexts);
+        }
       } else {
         result = await GeminiService.generateForensicWiki(name, contexts);
       }

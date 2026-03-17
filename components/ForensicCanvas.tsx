@@ -3,10 +3,12 @@ import React, { useState, useRef, useMemo, useCallback } from 'react';
 import {
   Plus, Link as LinkIcon, Trash2, Maximize2,
   FileText, User, StickyNote, Network, Pyramid, Info, Search, Database, Hash, Building,
-  GitBranch, ListOrdered, BookOpen, Brain, Image, Circle, Square, Diamond
+  GitBranch, ListOrdered, BookOpen, Brain, Image, Circle, Square, Diamond, Zap, LayoutGrid
 } from 'lucide-react';
-import { DocumentData, CanvasNode, CanvasLink, CanvasViewMode, CanvasGraphType, CanvasNodeShape } from '../types';
+import { ForceGraph2D } from 'react-force-graph';
+import { DocumentData, CanvasNode, CanvasLink, CanvasViewMode, CanvasGraphType, CanvasNodeShape, ForensicWiki } from '../types';
 import { loadRegistryHidden } from '../services/registryHidden';
+import { deserializeGraph, getGraphData, type SerializedGraphState } from '../services/GraphService';
 
 const GRAPH_TABS: { id: CanvasGraphType; label: string; icon: React.ReactNode }[] = [
   { id: 'forensic', label: 'Evidence Board', icon: <Database size={14} /> },
@@ -40,14 +42,22 @@ interface Props {
   links: CanvasLink[];
   setLinks: React.Dispatch<React.SetStateAction<CanvasLink[]>>;
   isDarkMode: boolean;
+  graphSerialized?: SerializedGraphState | null;
+  onGraphChange?: (graph: SerializedGraphState | null) => void;
+  wikis?: ForensicWiki[];
+  onBuildGraph?: () => void;
+  autoGraphEnabled?: boolean;
 }
 
-const ForensicCanvas: React.FC<Props> = ({ documents, nodes, setNodes, links, setLinks, isDarkMode }) => {
+const ForensicCanvas: React.FC<Props> = ({ documents, nodes, setNodes, links, setLinks, isDarkMode, graphSerialized = null, onGraphChange, wikis = [], onBuildGraph, autoGraphEnabled }) => {
   const [graphType, setGraphType] = useState<CanvasGraphType>('forensic');
   const [viewMode, setViewMode] = useState<CanvasViewMode>('Network');
   const [isLinking, setIsLinking] = useState<string | null>(null);
   const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
   const [bankSearch, setBankSearch] = useState('');
+  const [graphSearch, setGraphSearch] = useState('');
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const forceGraphRef = useRef<{ d3ReheatSimulation?: () => void } | null>(null);
 
   const [transform, setTransform] = useState({ x: 0, y: 0, scale: 1.0 });
   const [isPanning, setIsPanning] = useState(false);
@@ -66,19 +76,38 @@ const ForensicCanvas: React.FC<Props> = ({ documents, nodes, setNodes, links, se
     [links, graphType]
   );
 
+  const graphData = useMemo(() => {
+    const g = deserializeGraph(graphSerialized ?? null);
+    return getGraphData(g);
+  }, [graphSerialized]);
+
+  const graphSearchLower = (graphSearch || '').trim().toLowerCase();
+  const highlightNodes = useMemo(() => {
+    if (!graphSearchLower) return new Set<string>();
+    return new Set(graphData.nodes.filter(n => (n.label as string)?.toLowerCase().includes(graphSearchLower) || (n.type as string)?.toLowerCase().includes(graphSearchLower)).map(n => n.id as string));
+  }, [graphData.nodes, graphSearchLower]);
+  const highlightLinks = useMemo(() => {
+    if (!graphSearchLower) return new Set<string>();
+    return new Set(graphData.links.filter(l => (l.type as string)?.toLowerCase().includes(graphSearchLower)).map(l => `${l.source}-${l.target}`));
+  }, [graphData.links, graphSearchLower]);
+
+  const selectedNode = selectedNodeId ? graphData.nodes.find(n => n.id === selectedNodeId) : null;
+  const linkedDocIds = (selectedNode?.evidenceDocIds as string[] | undefined) || [];
+  const wiki = selectedNodeId && wikis?.find(w => (w.name || '').trim().toLowerCase().replace(/\s+/g, '_') === selectedNodeId);
+
   const intelBank = useMemo(() => {
     const hidden = loadRegistryHidden();
     const people = new Set<string>();
     const entities = new Set<string>();
     const keywords = new Set<string>();
     documents.forEach(doc => {
-      doc.manualSignals.forEach(sig => {
+      (doc.manualSignals ?? []).forEach(sig => {
         if (hidden.has(sig.value)) return;
         if (sig.category === 'Person') people.add(sig.value);
         if (sig.category === 'Entity') entities.add(sig.value);
       });
-      doc.hotWords.forEach(hw => keywords.add(hw.word));
-      doc.entities.forEach(e => {
+      (doc.hotWords ?? []).forEach(hw => keywords.add(hw.word));
+      (doc.entities ?? []).forEach(e => {
         if (hidden.has(e.name)) return;
         if (e.type === 'Person') people.add(e.name);
         else entities.add(e.name);
@@ -254,6 +283,27 @@ const ForensicCanvas: React.FC<Props> = ({ documents, nodes, setNodes, links, se
         <div className="flex-1 overflow-y-auto p-4 space-y-6 scrollbar-hide">
           {graphType === 'forensic' && (
             <>
+              {onBuildGraph && (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={onBuildGraph}
+                    className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-[9px] font-black uppercase border transition-all ${isDarkMode ? 'bg-indigo-600 border-indigo-500 text-white hover:bg-indigo-500' : 'bg-indigo-600 text-white border-indigo-500 hover:bg-indigo-500'}`}
+                  >
+                    <Zap size={14} /> Build Graph
+                  </button>
+                  <p className="text-[8px] text-slate-500">Entities + relations from all docs</p>
+                </div>
+              )}
+              <div className="relative">
+                <Search size={12} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+                <input
+                  value={graphSearch}
+                  onChange={e => setGraphSearch(e.target.value)}
+                  placeholder="Filter nodes or link types..."
+                  className={`w-full p-2.5 pl-9 rounded-xl text-[9px] font-black uppercase outline-none border ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}
+                />
+              </div>
               <div className="relative">
                 <Search size={12} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
                 <input
@@ -465,9 +515,14 @@ const ForensicCanvas: React.FC<Props> = ({ documents, nodes, setNodes, links, se
         <header className={`px-6 py-3 border-b flex items-center justify-between z-50 ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
           <div>
             <h2 className="text-lg font-black tracking-tight">Canvas · {GRAPH_TABS.find(t => t.id === graphType)?.label}</h2>
-            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Scale {Math.round(transform.scale * 100)}% · Pan & zoom · Link nodes with link tool</p>
+            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">
+              {graphType === 'forensic' ? 'Knowledge graph · Click node for details · Build Graph in sidebar' : `Scale ${Math.round(transform.scale * 100)}% · Pan & zoom · Link nodes with link tool`}
+            </p>
           </div>
           <div className="flex items-center gap-2">
+            {graphType === 'forensic' && (
+              <button onClick={() => forceGraphRef.current?.d3ReheatSimulation?.()} className="flex items-center gap-2 px-3 py-1.5 rounded-lg border text-[9px] font-black uppercase hover:bg-indigo-500/20 border-indigo-500/50" title="Re-run force layout"><LayoutGrid size={12} /> Auto-layout</button>
+            )}
             <div className={`flex p-1 rounded-xl border ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
               <button onClick={() => setViewMode('Network')} className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-[9px] font-black uppercase ${viewMode === 'Network' ? 'bg-indigo-600 text-white' : 'text-slate-500'}`}><Network size={12} /> Network</button>
               <button onClick={() => setViewMode('Pyramid')} className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-[9px] font-black uppercase ${viewMode === 'Pyramid' ? 'bg-indigo-600 text-white' : 'text-slate-500'}`}><Pyramid size={12} /> Layers</button>
@@ -476,6 +531,48 @@ const ForensicCanvas: React.FC<Props> = ({ documents, nodes, setNodes, links, se
           </div>
         </header>
 
+        {graphType === 'forensic' ? (
+          <div className="flex-1 flex min-h-0 relative">
+            <div ref={canvasRef} className="flex-1 min-w-0 min-h-0" style={{ width: '100%', height: '100%' }}>
+              <ForceGraph2D
+                ref={forceGraphRef}
+                graphData={graphData}
+                nodeId="id"
+                nodeLabel={(n: { label?: string }) => (n as { label?: string }).label ?? ''}
+                nodeColor={(n: { color?: string }) => (n as { color?: string }).color ?? (isDarkMode ? '#94a3b8' : '#64748b')}
+                nodeVisibility={(n: { id?: string }) => !graphSearchLower || highlightNodes.has((n as { id: string }).id)}
+                linkVisibility={(l: { source?: string; target?: string; type?: string }) => !graphSearchLower || highlightLinks.has(`${(l as { source: string }).source}-${(l as { target: string }).target}`)}
+                linkColor={() => isDarkMode ? 'rgba(148,163,184,0.4)' : 'rgba(100,116,139,0.4)'}
+                onNodeClick={(n: { id?: string }) => setSelectedNodeId((n as { id: string }).id ?? null)}
+                backgroundColor={isDarkMode ? '#0f172a' : '#f8fafc'}
+              />
+            </div>
+            {selectedNode && (
+              <div className={`w-80 border-l flex flex-col overflow-hidden flex-shrink-0 ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+                <div className="p-3 border-b flex items-center justify-between">
+                  <h4 className="text-[10px] font-black uppercase text-indigo-500">Node details</h4>
+                  <button onClick={() => setSelectedNodeId(null)} className="p-1.5 text-slate-400 hover:text-rose-500"><Trash2 size={12} /></button>
+                </div>
+                <div className="flex-1 overflow-y-auto p-3 space-y-3 text-[11px]">
+                  <p className="font-bold truncate" title={selectedNode.label as string}>{selectedNode.label}</p>
+                  <p className="text-[9px] font-black text-slate-500 uppercase">{selectedNode.type}</p>
+                  {wiki?.bio && <p className="text-slate-600 dark:text-slate-400 leading-relaxed">{wiki.bio}</p>}
+                  {linkedDocIds.length > 0 && (
+                    <div>
+                      <p className="text-[9px] font-black text-slate-500 uppercase mb-1">Linked docs</p>
+                      <ul className="space-y-1">
+                        {linkedDocIds.slice(0, 10).map(docId => {
+                          const d = documents.find(doc => doc.id === docId);
+                          return <li key={docId} className="truncate" title={d?.title}>{d?.title?.replace(/^.*[/\\]/, '') ?? docId}</li>;
+                        })}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
         <div
           ref={canvasRef}
           className="flex-1 relative overflow-hidden cursor-crosshair"
@@ -531,6 +628,7 @@ const ForensicCanvas: React.FC<Props> = ({ documents, nodes, setNodes, links, se
             Pan canvas · Zoom with wheel · Click link icon then two nodes to connect
           </div>
         </div>
+        )}
       </div>
     </div>
   );

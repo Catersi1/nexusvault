@@ -6,11 +6,19 @@ import {
   Loader2, Activity, Sparkles, BookOpen, Key, Settings,
   ShoppingBag, Landmark, Search, Users, Menu, X, Crown, Network
 } from 'lucide-react';
-import { ProjectTab, DocumentData, CaseLogic, CanvasNode, CanvasLink, BountyQuestion, ForensicWiki, ManualSignal, RagChunk, Entity } from './types';
+import { ProjectTab, DocumentData, CaseLogic, CanvasNode, CanvasLink, BountyQuestion, ForensicWiki, ManualSignal, RagChunk, Entity, EntityRegistry } from './types';
 import { GeminiService } from './services/geminiService';
+import { extractEntitiesWithTransformers } from './services/transformersNerService';
 import { getLLMProvider, getOllamaModel, analyzeDocumentOllama, ollamaAvailable } from './services/ollamaService';
-import { analyzeDocumentWithLmStudio, checkLmStudioConnection } from './services/lmStudioService';
+import { analyzeDocumentWithLmStudio, checkLmStudioConnection, extractRelationsFromDocumentLmStudio } from './services/lmStudioService';
+import { analyzeDocumentWithGrok, hasGrokApiKey } from './services/GrokService';
+import { analyzeDocumentWithKimi, hasKimiApiKey } from './services/KimiService';
+import { analyzeDocumentWithClaude, hasClaudeApiKey } from './services/ClaudeService';
+import { buildGraph, deserializeGraph, serializeGraph, addFromAiRelations, type SerializedGraphState } from './services/GraphService';
 import { VaultService } from './services/vaultService';
+import { buildChunksFromVault, embedAndStoreChunks, retrieve } from './services/RagService';
+import { isTagalogHeuristic, translateTagalogToEnglish } from './services/TranslationService';
+import { getMinimizeApiCalls, setMinimizeApiCalls as persistMinimizeApi, getApiCallsSession, incrementApiCallsSession, resetApiCallsSession, hashForCache, keywordOverlapScore } from './utils/llmCacheUtils';
 import LibraryView from './components/LibraryView';
 import CaseLogicView from './components/CaseLogicView';
 import AnalyticsView from './components/AnalyticsView';
@@ -64,6 +72,24 @@ function normalizeDocEntities(entities: { name: string; type: string }[] | undef
   });
 }
 
+function normalizeEntityName(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+function applyEntityRegistryToSignals(
+  signals: ManualSignal[],
+  registry: EntityRegistry | null | undefined
+): ManualSignal[] {
+  if (!registry || Object.keys(registry).length === 0) return signals;
+  return signals.map(sig => {
+    const key = normalizeEntityName(sig.value || '');
+    const entry = registry[key];
+    if (!entry) return sig;
+    if (sig.category === entry.category) return sig;
+    return { ...sig, category: entry.category };
+  });
+}
+
 declare global {
   interface AIStudio {
     hasSelectedApiKey: () => Promise<boolean>;
@@ -95,7 +121,31 @@ const App: React.FC = () => {
   
   const [canvasNodes, setCanvasNodes] = useState<CanvasNode[]>([]);
   const [canvasLinks, setCanvasLinks] = useState<CanvasLink[]>([]);
-  
+  const [graphSerialized, setGraphSerialized] = useState<SerializedGraphState | null>(null);
+  const [autoGraphEnabled, setAutoGraphEnabled] = useState(true);
+  const [ragEnabled, setRagEnabled] = useState(true);
+  const [maxRagChunks, setMaxRagChunks] = useState(8);
+  const [autoTranslateTagalog, setAutoTranslateTagalog] = useState(false);
+  const [showTranslationProgress, setShowTranslationProgress] = useState(true);
+  const [maxTranslationChunkSize, setMaxTranslationChunkSize] = useState(2500);
+  const [minimizeApiCalls, setMinimizeApiCallsState] = useState(true);
+  const [deepAiScanEnabled, setDeepAiScanEnabled] = useState(false);
+  const [apiCallsSession, setApiCallsSession] = useState(0);
+  const [libraryScrollTop, setLibraryScrollTop] = useState(0);
+  const [entityRegistry, setEntityRegistry] = useState<EntityRegistry>({});
+
+  const setMinimizeApiCalls = useCallback((v: boolean) => {
+    setMinimizeApiCallsState(v);
+    persistMinimizeApi(v);
+  }, []);
+
+  const setDeepAiScan = useCallback((v: boolean) => {
+    setDeepAiScanEnabled(v);
+    try {
+      localStorage.setItem('nexus_deep_ai_scan', v ? 'true' : 'false');
+    } catch (_) {}
+  }, []);
+
   const [caseLogic, setCaseLogic] = useState<CaseLogic>({
     hypothesis: 'Initial forensic sweep active.',
     aiHypothesis: '',
@@ -132,10 +182,15 @@ const App: React.FC = () => {
   const fileCacheRef = useRef<Map<string, File>>(new Map());
   const documentsRef = useRef<DocumentData[]>(documents);
   const activeTaskCountRef = useRef(activeTaskCount);
-  const unloadBackupRef = useRef({ documents, caseLogic, canvasNodes, canvasLinks, bounties, wikis, ragChunks });
+  const unloadBackupRef = useRef({ documents, caseLogic, canvasNodes, canvasLinks, bounties, wikis, ragChunks, graphSerialized });
+  const scheduleRagEmbedRef = useRef<(() => void) | null>(null);
+  const graphSerializedRef = useRef<SerializedGraphState | null>(graphSerialized);
+  const wikisRef = useRef<ForensicWiki[]>(wikis);
   documentsRef.current = documents;
   activeTaskCountRef.current = activeTaskCount;
-  unloadBackupRef.current = { documents, caseLogic, canvasNodes, canvasLinks, bounties, wikis, ragChunks };
+  graphSerializedRef.current = graphSerialized;
+  wikisRef.current = wikis;
+  unloadBackupRef.current = { documents, caseLogic, canvasNodes, canvasLinks, bounties, wikis, ragChunks, graphSerialized };
 
   const checkKeyStatus = async () => {
     try {
@@ -166,6 +221,11 @@ const App: React.FC = () => {
           if (unloadBackup.bounties) cachedBounties = unloadBackup.bounties ?? null;
           if (unloadBackup.wikis) cachedWikis = unloadBackup.wikis ?? null;
           if (unloadBackup.ragChunks) cachedRagChunks = unloadBackup.ragChunks ?? null;
+          const unloadGraph = (unloadBackup as { graphSerialized?: SerializedGraphState }).graphSerialized;
+          if (unloadGraph) {
+            setGraphSerialized(unloadGraph);
+            await VaultService.saveProjectState("graph", unloadGraph);
+          }
           await VaultService.saveDocumentsBatch(cachedDocs);
           if (cachedLogic) await VaultService.saveProjectState("caseLogic", cachedLogic);
           if (cachedCanvas) await VaultService.saveProjectState("canvas", cachedCanvas);
@@ -218,6 +278,23 @@ const App: React.FC = () => {
         setCanvasNodes(cachedCanvas.nodes || []);
         setCanvasLinks(cachedCanvas.links || []);
       }
+      const cachedGraph = await VaultService.getProjectState<SerializedGraphState>('graph');
+      if (cachedGraph) setGraphSerialized(cachedGraph);
+      const cachedSettings = await VaultService.getProjectState<{ autoGraphEnabled?: boolean; ragEnabled?: boolean; maxRagChunks?: number; autoTranslateTagalog?: boolean; showTranslationProgress?: boolean; maxTranslationChunkSize?: number }>('settings');
+      if (cachedSettings?.autoGraphEnabled !== undefined) setAutoGraphEnabled(cachedSettings.autoGraphEnabled);
+      if (cachedSettings?.ragEnabled !== undefined) setRagEnabled(cachedSettings.ragEnabled);
+      if (typeof cachedSettings?.maxRagChunks === 'number' && cachedSettings.maxRagChunks >= 3 && cachedSettings.maxRagChunks <= 15) setMaxRagChunks(cachedSettings.maxRagChunks);
+      if (cachedSettings?.autoTranslateTagalog !== undefined) setAutoTranslateTagalog(cachedSettings.autoTranslateTagalog);
+      if (cachedSettings?.showTranslationProgress !== undefined) setShowTranslationProgress(cachedSettings.showTranslationProgress);
+      if (typeof cachedSettings?.maxTranslationChunkSize === 'number' && cachedSettings.maxTranslationChunkSize >= 1000 && cachedSettings.maxTranslationChunkSize <= 5000) setMaxTranslationChunkSize(cachedSettings.maxTranslationChunkSize);
+
+      const cachedRegistry = await VaultService.getProjectState<EntityRegistry>('entityRegistry');
+      if (cachedRegistry) setEntityRegistry(cachedRegistry);
+
+      setMinimizeApiCallsState(getMinimizeApiCalls());
+      setApiCallsSession(getApiCallsSession());
+      const savedDeepAi = localStorage.getItem('nexus_deep_ai_scan');
+      setDeepAiScanEnabled(savedDeepAi === 'true');
 
       const savedSelectedId = localStorage.getItem('nexus_selected_id');
       if (savedSelectedId && docsToUse.length > 0) {
@@ -264,7 +341,7 @@ const App: React.FC = () => {
   // Save state to localStorage on unload/refresh so next load in same origin restores it (handles refresh before debounced sync)
   useEffect(() => {
     const saveBackup = () => {
-      const { documents: docs, caseLogic: logic, canvasNodes: nodes, canvasLinks: links, bounties: b, wikis: w, ragChunks: r } = unloadBackupRef.current;
+      const { documents: docs, caseLogic: logic, canvasNodes: nodes, canvasLinks: links, bounties: b, wikis: w, ragChunks: r, graphSerialized: g } = unloadBackupRef.current;
       VaultService.saveUnloadBackup({
         documents: docs,
         caseLogic: logic,
@@ -272,6 +349,7 @@ const App: React.FC = () => {
         bounties: b,
         wikis: w,
         ragChunks: r,
+        graphSerialized: g ?? undefined,
       });
     };
     const onUnload = () => saveBackup();
@@ -298,6 +376,8 @@ const App: React.FC = () => {
           VaultService.saveProjectState("bounties", bounties),
           VaultService.saveProjectState("wikis", wikis),
           VaultService.saveProjectState("ragChunks", ragChunks),
+          VaultService.saveProjectState("settings", { autoGraphEnabled, ragEnabled, maxRagChunks, autoTranslateTagalog, showTranslationProgress, maxTranslationChunkSize }),
+          graphSerialized ? VaultService.saveProjectState("graph", graphSerialized) : Promise.resolve(),
           documents.length > 0 ? VaultService.saveDocumentsBatch(documents) : Promise.resolve()
         ]);
         localStorage.setItem('nexus_dark_mode', isDarkMode.toString());
@@ -314,7 +394,7 @@ const App: React.FC = () => {
 
     const timer = setTimeout(syncToVault, 800); // Persist sooner so refresh/reopen in same instance keeps changes
     return () => clearTimeout(timer);
-  }, [documents, selectedDoc, caseLogic, isDarkMode, canvasNodes, canvasLinks, ragChunks, isSystemReady, uploading, bounties, wikis, bootError]);
+  }, [documents, selectedDoc, caseLogic, isDarkMode, canvasNodes, canvasLinks, ragChunks, isSystemReady, uploading, bounties, wikis, bootError, graphSerialized, autoGraphEnabled, ragEnabled, maxRagChunks, autoTranslateTagalog, showTranslationProgress, maxTranslationChunkSize]);
 
   const handleUpdateDoc = async (updatedDoc: DocumentData) => {
     setDocuments(prev => prev.map(d => d.id === updatedDoc.id ? updatedDoc : d));
@@ -363,7 +443,9 @@ const App: React.FC = () => {
         }
       });
       const localMeta = GeminiService.performLocalHeuristicAnalysis(text);
-      const manualSignals = mergeEntitiesIntoManualSignals(doc.manualSignals || [], localMeta.entities || []);
+      const registry = await VaultService.getEntityRegistry();
+      const merged = mergeEntitiesIntoManualSignals(doc.manualSignals || [], localMeta.entities || []);
+      const manualSignals = applyEntityRegistryToSignals(merged, registry);
       const updated: DocumentData = {
         ...doc,
         status: 'complete',
@@ -426,6 +508,37 @@ const App: React.FC = () => {
     setStatusMessage('');
   };
 
+  const handleReEmbedVault = useCallback(async () => {
+    const docs = documentsRef.current;
+    const w = wikisRef.current;
+    const sources = buildChunksFromVault(docs, w, caseLogic);
+    if (sources.length === 0) {
+      setStatusMessage('RAG: No content to embed. Add documents or run Process first.');
+      setTimeout(() => setStatusMessage(''), 4000);
+      return;
+    }
+    setStatusMessage('RAG: Loading embedder…');
+    try {
+      const n = await embedAndStoreChunks(sources, (phase, p) =>
+        setStatusMessage(phase === 'loading' ? `RAG: Loading model… ${p}%` : `RAG: Embedding… ${p}%`)
+      );
+      setStatusMessage(`RAG: ${n} chunks embedded`);
+      setTimeout(() => setStatusMessage(''), 3000);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setStatusMessage(`RAG failed: ${msg.slice(0, 80)}`);
+      addSystemIssue(`RAG embed failed: ${msg}`);
+      setTimeout(() => setStatusMessage(''), 6000);
+    }
+  }, [caseLogic, addSystemIssue]);
+
+  scheduleRagEmbedRef.current = useCallback(() => {
+    if (!ragEnabled) return;
+    setTimeout(() => {
+      handleReEmbedVault().catch(() => {});
+    }, 800);
+  }, [ragEnabled, handleReEmbedVault]);
+
   const handleDeepScan = useCallback(async (doc: DocumentData) => {
     if (doc.status !== 'complete') { alert("Unit must be initialized first."); return; }
     setNlpRunningDocId(doc.id);
@@ -433,7 +546,38 @@ const App: React.FC = () => {
     const latestDoc = (doc.textContent && doc.status === 'complete') ? doc : (fromRef || doc);
     setDocuments(prev => prev.map(d => d.id === doc.id ? { ...d, status: 'processing' } : d));
     try {
-      const analysis = GeminiService.performLocalNer(latestDoc.title, latestDoc.textContent);
+      let textContent = latestDoc.textContent ?? '';
+      let translatedText: string | undefined = latestDoc.translatedText;
+      if (autoTranslateTagalog && textContent.length >= 100 && isTagalogHeuristic(textContent)) {
+        try {
+          if (showTranslationProgress) setStatusMessage('Translation: loading model…');
+          translatedText = await translateTagalogToEnglish(textContent, maxTranslationChunkSize, (phase, pct) => {
+            if (showTranslationProgress) setStatusMessage(phase === 'loading' ? `Translation: loading… ${pct}%` : `Translation: ${pct}%`);
+          });
+          if (showTranslationProgress) setStatusMessage('Translation done. Running NER…');
+        } catch (e) {
+          console.warn('Tagalog translation failed, using original text:', e);
+          translatedText = undefined;
+        }
+      }
+      const textForNer = (translatedText && translatedText.trim().length > 0) ? translatedText : textContent;
+      let transformerEntities: { name: string; type: string }[] = [];
+      try {
+        transformerEntities = await extractEntitiesWithTransformers(textForNer, (pct) => {
+          setStatusMessage(pct < 100 ? `NER… ${pct}%` : '');
+        });
+      } catch (_) {
+        // Fallback to heuristic-only; analysis.entities used below
+      }
+      const analysis = GeminiService.performLocalNer(latestDoc.title, textForNer);
+      const seen = new Set<string>();
+      const combinedEntities: { name: string; type: string }[] = [];
+      for (const e of [...transformerEntities, ...(analysis.entities || [])]) {
+        const key = `${e.type}|${e.name.trim().toLowerCase()}`;
+        if (!e.name.trim() || seen.has(key)) continue;
+        seen.add(key);
+        combinedEntities.push({ name: e.name.trim(), type: e.type });
+      }
       let locations = analysis.locations || [];
       if (locations.length > 0) {
         const geocoded = await GeminiService.geocodeLocations(locations.map((l: { name: string }) => l.name));
@@ -445,16 +589,19 @@ const App: React.FC = () => {
         event: e.event || '',
         isAiGenerated: false
       }));
-      const manualSignals = mergeEntitiesIntoManualSignals(latestDoc.manualSignals || [], analysis.entities || []);
+      const registry = await VaultService.getEntityRegistry();
+      const merged = mergeEntitiesIntoManualSignals(latestDoc.manualSignals || [], combinedEntities);
+      const manualSignals = applyEntityRegistryToSignals(merged, registry);
       const updated: DocumentData = {
         ...latestDoc,
         status: 'complete',
         hasAiAnalysis: true,
         title: analysis.suggested_title || latestDoc.title,
-        textContent: analysis.full_ocr_text ?? latestDoc.textContent,
+        textContent: latestDoc.textContent,
+        translatedText: translatedText ?? latestDoc.translatedText,
         aiContext: analysis.ai_context ?? '',
         docCategory: analysis.doc_type || 'Forensic Unit',
-        entities: normalizeDocEntities(analysis.entities),
+        entities: normalizeDocEntities(combinedEntities),
         locations,
         timeline,
         hotWords: analysis.hotWords || [],
@@ -463,14 +610,26 @@ const App: React.FC = () => {
         publisher: (typeof analysis.publisher === 'string' && analysis.publisher.trim()) ? analysis.publisher.trim() : latestDoc.publisher
       };
       await handleUpdateDoc(updated);
+      if (autoGraphEnabled) {
+        const docs = documentsRef.current.map(d => d.id === doc.id ? updated : d);
+        const next = buildGraph(docs, wikisRef.current, graphSerializedRef.current);
+        setGraphSerialized(next);
+      }
       setStatusMessage('NLP complete');
       setTimeout(() => setStatusMessage(''), 3000);
+      scheduleRagEmbedRef.current?.();
       if (runAiAfterNlpDocIdRef.current === doc.id) {
         runAiAfterNlpDocIdRef.current = null;
-        try {
-          await handleRunAiScanRef.current?.(updated);
-        } catch (_) {
-          // Error already surfaced in handleRunAiScan
+        const allowRunAi = !minimizeApiCalls || deepAiScanEnabled;
+        if (allowRunAi) {
+          try {
+            await handleRunAiScanRef.current?.(updated);
+          } catch (_) {
+            // Error already surfaced in handleRunAiScan
+          }
+        } else {
+          setStatusMessage('Process complete (Run AI skipped — enable Deep AI Scan in Settings to run after Process)');
+          setTimeout(() => setStatusMessage(''), 4000);
         }
       }
     } catch (err) {
@@ -483,7 +642,7 @@ const App: React.FC = () => {
     } finally {
       setNlpRunningDocId(null);
     }
-  }, [handleUpdateDoc, addSystemIssue]);
+  }, [handleUpdateDoc, addSystemIssue, autoGraphEnabled, autoTranslateTagalog, showTranslationProgress, maxTranslationChunkSize, minimizeApiCalls, deepAiScanEnabled]);
 
   const handleRunAiScan = useCallback(async (doc: DocumentData) => {
     if (doc.status !== 'complete') { alert("Unit must be initialized first."); return; }
@@ -516,6 +675,30 @@ const App: React.FC = () => {
         setTimeout(() => setStatusMessage(''), 8000);
         return;
       }
+    } else if (provider === 'grok') {
+      if (!hasGrokApiKey()) {
+        const msg = 'Run AI failed: Grok API key not set. Configure it in Settings.';
+        setStatusMessage(msg);
+        addSystemIssue(msg);
+        setTimeout(() => setStatusMessage(''), 8000);
+        return;
+      }
+    } else if (provider === 'kimi') {
+      if (!hasKimiApiKey()) {
+        const msg = 'Run AI failed: Kimi API key not set. Configure it in Settings.';
+        setStatusMessage(msg);
+        addSystemIssue(msg);
+        setTimeout(() => setStatusMessage(''), 8000);
+        return;
+      }
+    } else if (provider === 'claude') {
+      if (!hasClaudeApiKey()) {
+        const msg = 'Run AI failed: Claude API key not set. Configure it in Settings.';
+        setStatusMessage(msg);
+        addSystemIssue(msg);
+        setTimeout(() => setStatusMessage(''), 8000);
+        return;
+      }
     }
 
     setRunAiRunningDocId(doc.id);
@@ -528,9 +711,102 @@ const App: React.FC = () => {
       if (provider === 'ollama') {
         analysis = await analyzeDocumentOllama(getOllamaModel(), doc.title, doc.textContent || '');
       } else if (provider === 'lmstudio') {
-        analysis = await analyzeDocumentWithLmStudio(doc.title, doc.textContent || '', doc.pagePreviews || []);
+        let ragContext: string | undefined;
+        if (ragEnabled) {
+          try {
+            const query = `${doc.title} ${(doc.aiContext || doc.textContent || '').slice(0, 500)}`;
+            const { contextString } = await retrieve(query, maxRagChunks);
+            ragContext = contextString;
+          } catch (_) { /* non-fatal */ }
+        }
+        analysis = await analyzeDocumentWithLmStudio(doc.title, doc.textContent || '', doc.pagePreviews || [], ragContext);
+      } else if (provider === 'grok' || provider === 'kimi' || provider === 'claude') {
+        // Cloud alternates: use RAG + local minimize logic, similar to Gemini but without cache for now
+        const query = `${doc.title} ${(doc.aiContext || doc.textContent || '').slice(0, 500)}`;
+        let ragContext: string | undefined;
+        if (ragEnabled) {
+          try {
+            const { contextString } = await retrieve(query, Math.min(5, maxRagChunks));
+            ragContext = contextString;
+          } catch (_) { /* non-fatal */ }
+        }
+        if (minimizeApiCalls && ragContext && keywordOverlapScore(query, ragContext) >= 0.8) {
+          const local = GeminiService.performLocalNer(doc.title, doc.textContent);
+          analysis = {
+            suggested_title: doc.title,
+            doc_type: local.doc_type,
+            ai_context: ragContext.slice(0, 2000),
+            full_ocr_text: doc.textContent,
+            entities: local.entities,
+            locations: local.locations,
+            timeline: local.timeline,
+            hotWords: local.hotWords,
+            author: doc.author,
+            publisher: doc.publisher
+          };
+        } else if (!navigator.onLine) {
+          const lmOk = await checkLmStudioConnection();
+          if (lmOk.ok) {
+            analysis = await analyzeDocumentWithLmStudio(doc.title, doc.textContent || '', doc.pagePreviews || [], ragContext);
+          } else {
+            const ollamaOk = await ollamaAvailable();
+            if (ollamaOk) analysis = await analyzeDocumentOllama(getOllamaModel(), doc.title, doc.textContent || '');
+            else throw new Error('Offline — use LM Studio or Ollama, or go online for cloud providers.');
+          }
+        } else {
+          if (provider === 'grok') {
+            analysis = await analyzeDocumentWithGrok(doc.title, doc.textContent || '', ragContext);
+          } else if (provider === 'kimi') {
+            analysis = await analyzeDocumentWithKimi(doc.title, doc.textContent || '', ragContext);
+          } else {
+            analysis = await analyzeDocumentWithClaude(doc.title, doc.textContent || '', ragContext);
+          }
+        }
       } else {
-        analysis = await GeminiService.analyzeDocument(doc.title, doc.textContent, doc.pagePreviews);
+        // Gemini path: minimize API with RAG overlap, cache, then call
+        const query = `${doc.title} ${(doc.aiContext || doc.textContent || '').slice(0, 500)}`;
+        let ragContext: string | undefined;
+        if (ragEnabled) {
+          try {
+            const { contextString } = await retrieve(query, Math.min(5, maxRagChunks));
+            ragContext = contextString;
+          } catch (_) { /* non-fatal */ }
+        }
+        if (minimizeApiCalls && ragContext && keywordOverlapScore(query, ragContext) >= 0.8) {
+          const local = GeminiService.performLocalNer(doc.title, doc.textContent);
+          analysis = {
+            suggested_title: doc.title,
+            doc_type: local.doc_type,
+            ai_context: ragContext.slice(0, 2000),
+            full_ocr_text: doc.textContent,
+            entities: local.entities,
+            locations: local.locations,
+            timeline: local.timeline,
+            hotWords: local.hotWords,
+            author: doc.author,
+            publisher: doc.publisher
+          };
+        } else if (!navigator.onLine) {
+          const lmOk = await checkLmStudioConnection();
+          if (lmOk.ok) {
+            analysis = await analyzeDocumentWithLmStudio(doc.title, doc.textContent || '', doc.pagePreviews || [], ragContext);
+          } else {
+            const ollamaOk = await ollamaAvailable();
+            if (ollamaOk) analysis = await analyzeDocumentOllama(getOllamaModel(), doc.title, doc.textContent || '');
+            else throw new Error('Offline — use LM Studio or Ollama, or go online for Gemini.');
+          }
+        } else {
+          const textForGemini = ragContext ? ragContext.slice(0, 3000) + '\n\n---\n\n' + (doc.textContent || '') : (doc.textContent || '');
+          const cacheKey = hashForCache('runAi:' + doc.id + ':' + doc.title + ':' + textForGemini.slice(0, 10000));
+          const cached = await VaultService.getLlmCache<any>(cacheKey);
+          if (cached) {
+            analysis = cached;
+          } else {
+            analysis = await GeminiService.analyzeDocument(doc.title, textForGemini.slice(0, 32000), doc.pagePreviews);
+            await VaultService.saveLlmCache(cacheKey, analysis);
+            setApiCallsSession(incrementApiCallsSession());
+          }
+        }
       }
       const timeline = (analysis.timeline || []).map((e: any, i: number) => ({
         id: e.id || `ai-${Date.now()}-${i}`,
@@ -538,7 +814,9 @@ const App: React.FC = () => {
         event: e.event || '',
         isAiGenerated: true
       }));
-      const manualSignals = mergeEntitiesIntoManualSignals(doc.manualSignals || [], analysis.entities || []);
+      const registry = await VaultService.getEntityRegistry();
+      const merged = mergeEntitiesIntoManualSignals(doc.manualSignals || [], analysis.entities || []);
+      const manualSignals = applyEntityRegistryToSignals(merged, registry);
       const updated: DocumentData = {
         ...doc,
         status: 'complete',
@@ -556,9 +834,27 @@ const App: React.FC = () => {
         publisher: (typeof analysis.publisher === 'string' && analysis.publisher.trim()) ? analysis.publisher.trim() : doc.publisher
       };
       await handleUpdateDoc(updated);
+      if (autoGraphEnabled) {
+        const docs = documentsRef.current.map(d => d.id === doc.id ? updated : d);
+        let nextSerialized = buildGraph(docs, wikisRef.current, graphSerializedRef.current);
+        if (provider === 'lmstudio' && updated.textContent) {
+          try {
+            const relations = await extractRelationsFromDocumentLmStudio(updated.title, updated.textContent);
+            if (relations.length > 0) {
+              const g = deserializeGraph(nextSerialized);
+              if (g) {
+                addFromAiRelations(g, relations, doc.id);
+                nextSerialized = serializeGraph(g);
+              }
+            }
+          } catch (_) { /* non-fatal */ }
+        }
+        setGraphSerialized(nextSerialized);
+      }
       setRunAiProgress(100);
       setStatusMessage('Run AI complete');
       setTimeout(() => setStatusMessage(''), 3000);
+      scheduleRagEmbedRef.current?.();
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const lower = message.toLowerCase();
@@ -595,7 +891,7 @@ const App: React.FC = () => {
       setRunAiRunningDocId(null);
       setRunAiProgress(0);
     }
-  }, [handleUpdateDoc, addSystemIssue]);
+  }, [handleUpdateDoc, addSystemIssue, autoGraphEnabled, ragEnabled, maxRagChunks, minimizeApiCalls]);
 
   const handleDeepScanRef = useRef(handleDeepScan);
   handleDeepScanRef.current = handleDeepScan;
@@ -955,20 +1251,33 @@ const App: React.FC = () => {
               runAiProgress={runAiProgress}
               isDarkMode={isDarkMode} 
               vaultDetected={documents.length > 0} 
-              suppressedCount={0} 
+              suppressedCount={0}
+              scrollTop={libraryScrollTop}
+              onScrollChange={setLibraryScrollTop}
             />
           )}
-          {activeTab === ProjectTab.READER && <ReaderView doc={selectedDoc ? (documents.find(d => d.id === selectedDoc.id) ?? selectedDoc) : null} onBack={() => setActiveTab(ProjectTab.LIBRARY)} onUpdateDoc={handleUpdateDoc} onRunOcr={runOcr} isDarkMode={isDarkMode} setWikis={setWikis} wikis={wikis} />}
-          {activeTab === ProjectTab.ANALYSIS && <AnalysisDashboard doc={selectedDoc} allDocs={documents} onSelectDoc={setSelectedDoc} onUpdateDoc={handleUpdateDoc} onInitialize={runOcr} onDeepScan={handleDeepScan} isDarkMode={isDarkMode} />}
+          {activeTab === ProjectTab.READER && <ReaderView doc={selectedDoc ? (documents.find(d => d.id === selectedDoc.id) ?? selectedDoc) : null} onBack={() => setActiveTab(ProjectTab.LIBRARY)} onUpdateDoc={handleUpdateDoc} onRunOcr={runOcr} isDarkMode={isDarkMode} setWikis={setWikis} wikis={wikis} maxTranslationChunkSize={maxTranslationChunkSize} />}
+          {activeTab === ProjectTab.ANALYSIS && (
+            <AnalysisDashboard
+              doc={selectedDoc}
+              allDocs={documents}
+              onSelectDoc={setSelectedDoc}
+              onUpdateDoc={handleUpdateDoc}
+              onInitialize={runOcr}
+              onDeepScan={handleDeepScan}
+              isDarkMode={isDarkMode}
+              ragChunks={ragChunks}
+            />
+          )}
           {activeTab === ProjectTab.WEB_RESEARCH && <WebResearchView isDarkMode={isDarkMode} />}
-          {activeTab === ProjectTab.CASE_LOGIC && <CaseLogicView logic={caseLogic} setLogic={setCaseLogic} documents={documents} canvasNodes={canvasNodes} canvasLinks={canvasLinks} ragChunks={ragChunks} setRagChunks={setRagChunks} isDarkMode={isDarkMode} />}
+          {activeTab === ProjectTab.CASE_LOGIC && <CaseLogicView logic={caseLogic} setLogic={setCaseLogic} documents={documents} canvasNodes={canvasNodes} canvasLinks={canvasLinks} ragChunks={ragChunks} setRagChunks={setRagChunks} isDarkMode={isDarkMode} ragEnabled={ragEnabled} maxRagChunks={maxRagChunks} minimizeApiCalls={minimizeApiCalls} />}
           {activeTab === ProjectTab.PUBLIC_MARKET && <PublicMarketplace bounties={bounties} setBounties={setBounties} isDarkMode={isDarkMode} documents={documents} />}
-          {activeTab === ProjectTab.WIKIS && <IntelligenceWiki wikis={wikis} setWikis={setWikis} documents={documents} isDarkMode={isDarkMode} />}
-          {activeTab === ProjectTab.ANALYTICS && <AnalyticsView documents={documents} wikis={wikis} isDarkMode={isDarkMode} />}
+          {activeTab === ProjectTab.WIKIS && <IntelligenceWiki wikis={wikis} setWikis={setWikis} documents={documents} isDarkMode={isDarkMode} ragEnabled={ragEnabled} maxRagChunks={maxRagChunks} minimizeApiCalls={minimizeApiCalls} />}
+          {activeTab === ProjectTab.ANALYTICS && <AnalyticsView documents={documents} wikis={wikis} isDarkMode={isDarkMode} onUpdateDoc={handleUpdateDoc} />}
           {activeTab === ProjectTab.LOCATIONS && <LocationsView documents={documents} isDarkMode={isDarkMode} />}
           {activeTab === ProjectTab.TIMELINE && <TimelineView documents={documents} onUpdateDoc={handleUpdateDoc} isDarkMode={isDarkMode} />}
-          {activeTab === ProjectTab.CANVAS && <ForensicCanvas documents={documents} nodes={canvasNodes} setNodes={setCanvasNodes} links={canvasLinks} setLinks={setCanvasLinks} isDarkMode={isDarkMode} />}
-          {activeTab === ProjectTab.SETTINGS && <SettingsView onExport={() => {}} onImport={() => importInputRef.current?.click()} onClearVault={handleClearVault} onSelectKey={() => window.aistudio?.openSelectKey().then(checkKeyStatus)} hasApiKey={hasApiKey} isDarkMode={isDarkMode} toggleDarkMode={() => setIsDarkMode(!isDarkMode)} onForceMirrorSync={bootSystem} systemIssues={systemIssues} onClearSystemIssues={() => setSystemIssues([])} />}
+          {activeTab === ProjectTab.CANVAS && <ForensicCanvas documents={documents} nodes={canvasNodes} setNodes={setCanvasNodes} links={canvasLinks} setLinks={setCanvasLinks} isDarkMode={isDarkMode} graphSerialized={graphSerialized} onGraphChange={setGraphSerialized} wikis={wikis} onBuildGraph={() => { const next = buildGraph(documentsRef.current, wikisRef.current, graphSerializedRef.current); setGraphSerialized(next); }} autoGraphEnabled={autoGraphEnabled} />}
+          {activeTab === ProjectTab.SETTINGS && <SettingsView onExport={() => {}} onImport={() => importInputRef.current?.click()} onClearVault={handleClearVault} onSelectKey={() => window.aistudio?.openSelectKey().then(checkKeyStatus)} hasApiKey={hasApiKey} isDarkMode={isDarkMode} toggleDarkMode={() => setIsDarkMode(!isDarkMode)} onForceMirrorSync={bootSystem} systemIssues={systemIssues} onClearSystemIssues={() => setSystemIssues([])} autoGraphEnabled={autoGraphEnabled} setAutoGraphEnabled={setAutoGraphEnabled} ragEnabled={ragEnabled} setRagEnabled={setRagEnabled} maxRagChunks={maxRagChunks} setMaxRagChunks={setMaxRagChunks} onReEmbedVault={handleReEmbedVault} onRagDebugQuery={async (q) => retrieve(q, maxRagChunks)} autoTranslateTagalog={autoTranslateTagalog} setAutoTranslateTagalog={setAutoTranslateTagalog} showTranslationProgress={showTranslationProgress} setShowTranslationProgress={setShowTranslationProgress} maxTranslationChunkSize={maxTranslationChunkSize} setMaxTranslationChunkSize={setMaxTranslationChunkSize} minimizeApiCalls={minimizeApiCalls} setMinimizeApiCalls={setMinimizeApiCalls} deepAiScanEnabled={deepAiScanEnabled} setDeepAiScanEnabled={setDeepAiScan} apiCallsSession={apiCallsSession} onResetApiCallsSession={() => { resetApiCallsSession(); setApiCallsSession(0); }} />}
         </div>
       </main>
     </div>

@@ -1,6 +1,8 @@
 # DocuMind Nexus — Features, Changes, Mechanics & Formulas
 
-**Canonical documentation.** This file is the single source of truth for: **features** (by tab and capability), **changes** (version and release history), **mechanics** (business logic and flows), and **formulas** (calculations, scores, and UI math) the app is based on. Keep it in the app folder and update it when adding or changing behavior.
+**Canonical documentation.** This file is the single source of truth for: **features** (by tab and capability), **changes** (version and release history), **mechanics** (business logic and flows), and **formulas** (calculations, scores, and UI math) the app is based on. Keep it in the app folder and **update it whenever you make any changes or updates to the app.**
+
+**Last updated:** 2026-03-17
 
 ---
 
@@ -8,6 +10,8 @@
 
 | Version | Date | Summary |
 |---------|------|---------|
+| 4.4.0 | 2026-03-17 | Minimize API calls: Settings toggle "Minimize API calls (prefer local)" (default on, localStorage nexus_minimize_api). Run AI (Gemini): RAG overlap ≥80% → skip LLM and use local NER + RAG; else IndexedDB llmCache (hash of query+context); offline fallback to LM Studio/Ollama. Session counter nexus_api_calls_session in Settings; Deep AI Scan checkbox to allow Run AI after Process when minimize is on. Hybrid mode: when Gemini selected but minimize on, Case Logic Synthesize and Wiki Generate use Ollama/LM Studio first. Utils: hashForCache, keywordOverlapScore. |
+| 4.3.0 | 2026-03-17 | Offline Tagalog → English translation (NLLB). TranslationService: heuristic Tagalog detection, chunked translate, lazy-load model. Deep Scan: optional auto-translate before NER; NER runs on translated text when available. Reader: “Show translated (English)” toggle, side-by-side view, “Translate this doc” button. Settings: Auto-translate Tagalog docs, Show translation progress, Max chunk size (1000–5000). DocumentData.translatedText persisted in vault. |
 | 4.2.8+ | 2025-03 | LM Studio as Run AI provider (vision); Local API URL in Settings; connection check + CORS hint. Kill other dev ports + kill 3000 before dev; single dev instance. In-app warning when another tab open (BroadcastChannel); Settings “Warn when another tab is open”. CHEATSHEET.md + Settings “Cheat script sheet”; mounted instance address in doc and Settings. Unload backup (localStorage) on pagehide/beforeunload; restore on boot if backup has more docs or IDB empty. Sync debounce 800ms. |
 | 4.2.8 | 2025-02-26 | Fixed Folder Mapping & consolidated API Handshaking to Settings |
 | 4.2.5 | 2025-02-25 | Integrated Dual-Layer Persistence Engine & Mirror Recovery |
@@ -47,6 +51,7 @@
 - **ocrProgress**: 0–100 during OCR.
 - **hasAiAnalysis**: true after Run AI or local NLP (Neural Link).
 - **aiContext**, **manualContext**, **textContent**, **manualSummary**.
+- **translatedText**: optional; English translation of textContent when doc is Tagalog-heavy (offline NLLB). Stored after Process with auto-translate on or via Reader “Translate this doc”.
 - **pagePreviews**: array of base64 JPEG data URLs (first 15 pages).
 - **entities**: `{ name, type: 'Person' | 'Org' | 'Gov' | 'Object' | 'Other' }[]`.
 - **locations**: `{ name, lat, lng }[]`.

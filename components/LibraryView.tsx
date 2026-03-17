@@ -1,5 +1,5 @@
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useLayoutEffect } from 'react';
 import { 
   Search, FileText, Loader2, ChevronRight, 
   UploadCloud, FolderPlus, Sparkles, Cpu, 
@@ -39,6 +39,10 @@ interface Props {
   isDarkMode: boolean;
   vaultDetected: boolean;
   suppressedCount: number;
+  /** Persisted scroll position from parent (in pixels). */
+  scrollTop?: number;
+  /** Report scroll changes back to parent. */
+  onScrollChange?: (top: number) => void;
 }
 
 const RELEVANCE_OPTIONS: { value: '' | DocumentRelevanceTag; label: string }[] = [
@@ -207,7 +211,7 @@ doc, onSelect, onFullPipeline, onUpdateDoc, nlpRunningDocId, runAiRunningDocId, 
 });
 
 const LibraryView: React.FC<Props> = ({ 
-  documents, onSelect, onUpload, onFolderUpload, onRestore, onExport, onImport, onInitialize, onDeepScan, onNeuralLink, onRunAiScan, onFullPipeline, onBatchProcess, onUpdateDoc, uploading, nlpRunningDocId, runAiRunningDocId, runAiProgress, isDarkMode 
+  documents, onSelect, onUpload, onFolderUpload, onRestore, onExport, onImport, onInitialize, onDeepScan, onNeuralLink, onRunAiScan, onFullPipeline, onBatchProcess, onUpdateDoc, uploading, nlpRunningDocId, runAiRunningDocId, runAiProgress, isDarkMode, scrollTop = 0, onScrollChange 
 }) => {
   const [search, setSearch] = useState('');
 
@@ -242,6 +246,15 @@ const LibraryView: React.FC<Props> = ({
     }
     return { guilty, innocent, neutral, total, status };
   }, [nonZeroDocs]);
+
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  // Restore scroll position from parent when Library mounts or scrollTop changes.
+  useLayoutEffect(() => {
+    const el = scrollContainerRef.current;
+    if (el) {
+      el.scrollTop = scrollTop;
+    }
+  }, [scrollTop]);
 
   return (
     <div className={`flex flex-col flex-1 h-full w-full min-h-0 overflow-hidden ${isDarkMode ? 'bg-slate-950 text-white' : 'bg-slate-50 text-slate-900'}`}>
@@ -331,7 +344,14 @@ const LibraryView: React.FC<Props> = ({
 
       <section className="flex-1 flex flex-col min-h-0 p-3 md:p-4 overflow-hidden">
         <div className={`flex-1 flex flex-col min-h-0 rounded-[2rem] border overflow-hidden shadow-xl ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
-          <div className="flex-1 overflow-x-auto overflow-y-auto scrollbar-hide">
+          <div
+            ref={scrollContainerRef}
+            className="flex-1 overflow-x-auto overflow-y-auto scrollbar-hide"
+            onScroll={(e) => {
+              const top = (e.target as HTMLDivElement).scrollTop;
+              onScrollChange?.(top);
+            }}
+          >
             <table className="w-full text-left border-collapse table-fixed">
               <thead className="sticky top-0 z-30">
                 <tr className={`text-[8px] font-black uppercase tracking-[0.2em] border-b ${isDarkMode ? 'bg-slate-900/95 text-slate-500' : 'bg-white/95 text-slate-400'} backdrop-blur-md`}>

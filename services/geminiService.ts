@@ -72,8 +72,22 @@ export class GeminiService {
     'table', 'figure', 'note', 'footnote', 'appendix', 'example', 'number', 'total', 'general', 'other',
     'first', 'last', 'new', 'same', 'such', 'some', 'each', 'every', 'both', 'most', 'more', 'only',
     'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december',
-    'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday', 'today', 'yesterday'
+    'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday', 'today', 'yesterday',
+    'none', 'unknown', 'anonymous', 'confidential', 'redacted', 'exhibit', 'attachment', 'copyright', 'reprinted'
   ]);
+
+  /** True if the value looks like a non-entity (stopword, number, section header, etc.). Used to clean up Signal Ledger. */
+  static isLikelyNonEntity(value: string): boolean {
+    if (!value || typeof value !== 'string') return true;
+    const v = value.trim();
+    if (v.length < 2) return true;
+    if (/^\d+$/.test(v)) return true;
+    if (/^(?:section|chapter|page|appendix|part|volume|no\.?)\s*[\d\w]*$/i.test(v)) return true;
+    const firstWord = v.split(/\s+/)[0]?.toLowerCase() ?? '';
+    if (this.ENTITY_STOPWORDS.has(firstWord) || this.ENTITY_STOPWORDS.has(v.toLowerCase())) return true;
+    if (v.split(/\s+/).every(w => /^\d+$/.test(w) || this.ENTITY_STOPWORDS.has(w.toLowerCase()))) return true;
+    return false;
+  }
 
   /** Extract people, organizations, and government bodies from text (used by OCR and NLP). */
   static extractPeopleAndOrgs(text: string): { name: string; type: 'Person' | 'Org' }[] {

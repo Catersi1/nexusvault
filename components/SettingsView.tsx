@@ -6,13 +6,19 @@ import {
   Moon, Sun, ExternalLink, History,
   ShieldCheck, HeartPulse, ListChecks, Activity,
   CheckCircle2, ImageIcon, Monitor, Zap, Globe, Mic, Search,
-  AlertTriangle, Archive, RefreshCw, Layers, Server, Info, FileText, Terminal
+  AlertTriangle, Archive, RefreshCw, Layers, Server, Info, FileText, Terminal, BookMarked, Bug, Languages, Shield, Info as InfoIcon
 } from 'lucide-react';
+import type { RagRetrieveResult } from '../services/RagService';
+import { resetApiCallsSession } from '../utils/llmCacheUtils';
 import CHEATSHEET_RAW from '../CHEATSHEET.md?raw';
 import { VaultService } from '../services/vaultService';
 import { ollamaAvailable, ollamaListModels, getLLMProvider, getOllamaModel, LLM_PROVIDER_KEY, OLLAMA_MODEL_KEY, type LLMProvider, type OllamaModel } from '../services/ollamaService';
 import { getNexusLocalApiUrl, setNexusLocalApiUrl, NEXUS_LOCAL_API_URL_KEY, NEXUS_LOCAL_API_URL_DEFAULT } from '../services/nexusLocalApi';
 import { checkLmStudioConnection } from '../services/lmStudioService';
+import { setGrokApiKeyInStorage, getGrokApiKeyFromStorage } from '../services/GrokService';
+import { setKimiApiKeyInStorage, getKimiApiKeyFromStorage } from '../services/KimiService';
+import { setClaudeApiKeyInStorage, getClaudeApiKeyFromStorage } from '../services/ClaudeService';
+import CostEstimator from './CostEstimator';
 
 export { getLLMProvider, getOllamaModel, type LLMProvider };
 export { NEXUS_LOCAL_API_URL_KEY, NEXUS_LOCAL_API_URL_DEFAULT, getNexusLocalApiUrl, setNexusLocalApiUrl };
@@ -30,13 +36,43 @@ interface Props {
   onForceMirrorSync: () => void;
   systemIssues: SystemIssue[];
   onClearSystemIssues: () => void;
+  autoGraphEnabled?: boolean;
+  setAutoGraphEnabled?: (v: boolean) => void;
+  ragEnabled?: boolean;
+  setRagEnabled?: (v: boolean) => void;
+  maxRagChunks?: number;
+  setMaxRagChunks?: (v: number) => void;
+  onReEmbedVault?: () => Promise<void>;
+  onRagDebugQuery?: (query: string) => Promise<RagRetrieveResult>;
+  autoTranslateTagalog?: boolean;
+  setAutoTranslateTagalog?: (v: boolean) => void;
+  showTranslationProgress?: boolean;
+  setShowTranslationProgress?: (v: boolean) => void;
+  maxTranslationChunkSize?: number;
+  setMaxTranslationChunkSize?: (v: number) => void;
+  minimizeApiCalls?: boolean;
+  setMinimizeApiCalls?: (v: boolean) => void;
+  deepAiScanEnabled?: boolean;
+  setDeepAiScanEnabled?: (v: boolean) => void;
+  apiCallsSession?: number;
+  onResetApiCallsSession?: () => void;
 }
 
 const SettingsView: React.FC<Props> = ({ 
   onExport, onImport, onClearVault, onSelectKey, hasApiKey, isDarkMode, toggleDarkMode, onForceMirrorSync,
-  systemIssues, onClearSystemIssues
+  systemIssues, onClearSystemIssues, autoGraphEnabled = true, setAutoGraphEnabled,
+  ragEnabled = true, setRagEnabled, maxRagChunks = 8, setMaxRagChunks,
+  onReEmbedVault, onRagDebugQuery,
+  autoTranslateTagalog = false, setAutoTranslateTagalog, showTranslationProgress = true, setShowTranslationProgress,
+  maxTranslationChunkSize = 2500, setMaxTranslationChunkSize,
+  minimizeApiCalls = true, setMinimizeApiCalls, deepAiScanEnabled = false, setDeepAiScanEnabled,
+  apiCallsSession = 0, onResetApiCallsSession
 }) => {
   const [persistenceHealth, setPersistenceHealth] = useState<any>(null);
+  const [ragEmbedding, setRagEmbedding] = useState(false);
+  const [ragDebugQuery, setRagDebugQuery] = useState('');
+  const [ragDebugResult, setRagDebugResult] = useState<RagRetrieveResult | null>(null);
+  const [ragDebugLoading, setRagDebugLoading] = useState(false);
   const [llmProvider, setLlmProvider] = useState<LLMProvider>(() => getLLMProvider());
   const [ollamaModel, setOllamaModel] = useState<string>(() => getOllamaModel());
   const [ollamaModels, setOllamaModels] = useState<OllamaModel[]>([]);
@@ -46,6 +82,10 @@ const SettingsView: React.FC<Props> = ({
   const [lmStudioStatus, setLmStudioStatus] = useState<'idle' | 'checking' | 'ok' | 'error'>('idle');
   const [lmStudioError, setLmStudioError] = useState<string>('');
   const [warnOtherTab, setWarnOtherTab] = useState<boolean>(() => localStorage.getItem('nexus_warn_other_tab') !== 'false');
+  const [grokApiKey, setGrokApiKey] = useState<string>(() => getGrokApiKeyFromStorage() || '');
+  const [kimiApiKey, setKimiApiKey] = useState<string>(() => getKimiApiKeyFromStorage() || '');
+  const [claudeApiKey, setClaudeApiKey] = useState<string>(() => getClaudeApiKeyFromStorage() || '');
+  const [openProviderGuide, setOpenProviderGuide] = useState<'grok' | 'kimi' | 'claude' | null>(null);
 
   useEffect(() => {
     setPersistenceHealth(VaultService.getPersistenceHealth());
@@ -121,7 +161,7 @@ const SettingsView: React.FC<Props> = ({
     { title: "Timeline", desc: "Chronology ledger of all events from documents, sorted by date", icon: <History size={14} /> },
     { title: "Intelligence Wiki", desc: "Subject profiles (people, entities, authors, publishers); blank profiles on add", icon: <Globe size={14} /> },
     { title: "Analytics", desc: "Subject pie chart (people, entities, authors, publishers) and keyword density", icon: <Activity size={14} /> },
-    { title: "Forensic Canvas", desc: "Relationship and entity mapping with intelligence bank", icon: <Layers size={14} /> },
+    { title: "Forensic Canvas", desc: "Knowledge graph (entities + relations) and relationship mapping with intelligence bank", icon: <Layers size={14} /> },
     { title: "Web Research", desc: "Search grounding and intel report export", icon: <Search size={14} /> },
     { title: "Geo-Spatial", desc: "Location intel with Google Maps grounding (optional)", icon: <Globe size={14} /> },
     { title: "Voice Interrogation", desc: "Real-time audio forensic link (optional)", icon: <Mic size={14} /> },
@@ -221,6 +261,211 @@ const SettingsView: React.FC<Props> = ({
                <p className={`text-sm ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>No issues recorded. Failures from Run AI, OCR, or NLP will appear here so you can track and fix them.</p>
              )}
            </section>
+
+           {/* Canvas & knowledge graph */}
+           {setAutoGraphEnabled && (
+             <section className={`p-6 rounded-2xl border-2 ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
+               <h3 className="text-xs font-black uppercase tracking-widest text-indigo-500 flex items-center gap-2 mb-3">
+                 <Layers size={18} /> Canvas &amp; knowledge graph
+               </h3>
+               <label className="flex items-center gap-3 cursor-pointer">
+                 <input
+                   type="checkbox"
+                   checked={autoGraphEnabled}
+                   onChange={(e) => setAutoGraphEnabled(e.target.checked)}
+                   className="w-5 h-5 rounded border-2 border-indigo-500 text-indigo-600 focus:ring-indigo-500"
+                 />
+                 <span className={`text-sm font-bold ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>Enable auto graph building</span>
+               </label>
+               <p className="text-[10px] text-slate-500 mt-2">When on, Process and Run AI will update the knowledge graph (Canvas → Evidence Board) with entities and relations.</p>
+             </section>
+           )}
+
+           {/* Minimize API calls */}
+           <section className={`p-6 rounded-2xl border-2 ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
+             <h3 className="text-xs font-black uppercase tracking-widest text-indigo-500 flex items-center gap-2 mb-3">
+               <Shield size={18} /> Minimize API calls
+             </h3>
+             <p className="text-[10px] text-slate-500 mb-4">When on, prefer local tools (NER, RAG, graph) and cache; use Gemini only when needed. Reduces online LLM calls. Stored in localStorage (nexus_minimize_api).</p>
+             {setMinimizeApiCalls && (
+               <label className="flex items-center gap-3 cursor-pointer mb-4">
+                 <input
+                   type="checkbox"
+                   checked={minimizeApiCalls ?? true}
+                   onChange={(e) => setMinimizeApiCalls(e.target.checked)}
+                   className="w-5 h-5 rounded border-2 border-indigo-500 text-indigo-600 focus:ring-indigo-500"
+                 />
+                 <span className={`text-sm font-bold ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>Minimize API calls (prefer local)</span>
+               </label>
+             )}
+             <div className="flex items-center gap-4 mb-4">
+               <span className={`text-sm font-mono ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>API calls this session: <strong>{apiCallsSession ?? 0}</strong></span>
+               {onResetApiCallsSession && (
+                 <button type="button" onClick={onResetApiCallsSession} className="py-1.5 px-3 rounded-lg bg-slate-600 hover:bg-slate-500 text-white text-[10px] font-bold uppercase">Reset</button>
+               )}
+             </div>
+             {setDeepAiScanEnabled && (
+               <label className="flex items-center gap-3 cursor-pointer">
+                 <input
+                   type="checkbox"
+                   checked={deepAiScanEnabled ?? false}
+                   onChange={(e) => setDeepAiScanEnabled(e.target.checked)}
+                   className="w-5 h-5 rounded border-2 border-indigo-500 text-indigo-600 focus:ring-indigo-500"
+                 />
+                 <span className={`text-sm font-bold ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>Deep AI Scan</span>
+               </label>
+             )}
+             <p className="text-[9px] text-slate-500 mt-2">When &quot;Minimize API calls&quot; is on: allow Run AI after Process only if Deep AI Scan is checked. Otherwise Process uses local NER only.</p>
+            <CostEstimator provider={llmProvider} minimizeApiCalls={minimizeApiCalls ?? true} ragEnabled={ragEnabled ?? true} />
+            </section>
+
+           {/* Tagalog translation */}
+           <section className={`p-6 rounded-2xl border-2 ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
+             <h3 className="text-xs font-black uppercase tracking-widest text-indigo-500 flex items-center gap-2 mb-3">
+               <Languages size={18} /> Tagalog translation
+             </h3>
+             <p className="text-[10px] text-slate-500 mb-4">Offline Tagalog → English (NLLB) before Process/NER. When on, Deep Scan detects Tagalog-heavy docs and translates before entity extraction. Use &quot;Translate this doc&quot; in Reader if the model is too slow.</p>
+             {setAutoTranslateTagalog && (
+               <label className="flex items-center gap-3 cursor-pointer mb-4">
+                 <input
+                   type="checkbox"
+                   checked={autoTranslateTagalog ?? false}
+                   onChange={(e) => setAutoTranslateTagalog(e.target.checked)}
+                   className="w-5 h-5 rounded border-2 border-indigo-500 text-indigo-600 focus:ring-indigo-500"
+                 />
+                 <span className={`text-sm font-bold ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>Auto-translate Tagalog docs before processing</span>
+               </label>
+             )}
+             {setShowTranslationProgress && (
+               <label className="flex items-center gap-3 cursor-pointer mb-4">
+                 <input
+                   type="checkbox"
+                   checked={showTranslationProgress ?? true}
+                   onChange={(e) => setShowTranslationProgress(e.target.checked)}
+                   className="w-5 h-5 rounded border-2 border-indigo-500 text-indigo-600 focus:ring-indigo-500"
+                 />
+                 <span className={`text-sm font-bold ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>Show translation progress</span>
+               </label>
+             )}
+             {setMaxTranslationChunkSize && (
+               <div>
+                 <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Max chunk size for translation (chars)</label>
+                 <div className="flex items-center gap-3">
+                   <input
+                     type="range"
+                     min={1000}
+                     max={5000}
+                     step={250}
+                     value={maxTranslationChunkSize ?? 2500}
+                     onChange={(e) => setMaxTranslationChunkSize(Number(e.target.value))}
+                     className="flex-1 h-2 rounded-lg appearance-none bg-slate-300 dark:bg-slate-600"
+                   />
+                   <span className="text-sm font-mono w-12">{maxTranslationChunkSize ?? 2500}</span>
+                 </div>
+                 <p className="text-[9px] text-slate-500 mt-1">Smaller = less memory, more chunks. First run downloads NLLB (~600M distilled).</p>
+               </div>
+             )}
+             </section>
+
+           {/* RAG for LM Studio */}
+           <section className={`p-6 rounded-2xl border-2 ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
+             <h3 className="text-xs font-black uppercase tracking-widest text-indigo-500 flex items-center gap-2 mb-3">
+               <BookMarked size={18} /> RAG for LM Studio
+             </h3>
+             <p className="text-[10px] text-slate-500 mb-4">Offline retrieval-augmented context for Run AI, Synthesize, and Generate Profile when using LM Studio. Uses local embeddings (Xenova/all-MiniLM-L6-v2).</p>
+             {setRagEnabled && (
+               <label className="flex items-center gap-3 cursor-pointer mb-4">
+                 <input
+                   type="checkbox"
+                   checked={ragEnabled ?? true}
+                   onChange={(e) => setRagEnabled(e.target.checked)}
+                   className="w-5 h-5 rounded border-2 border-indigo-500 text-indigo-600 focus:ring-indigo-500"
+                 />
+                 <span className={`text-sm font-bold ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>Enable RAG for LM Studio</span>
+               </label>
+             )}
+             {setMaxRagChunks && (
+               <div className="mb-4">
+                 <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Max retrieved chunks</label>
+                 <div className="flex items-center gap-3">
+                   <input
+                     type="range"
+                     min={3}
+                     max={15}
+                     value={maxRagChunks ?? 8}
+                     onChange={(e) => setMaxRagChunks(Number(e.target.value))}
+                     className="flex-1 h-2 rounded-lg appearance-none bg-slate-300 dark:bg-slate-600"
+                   />
+                   <span className="text-sm font-mono w-8">{maxRagChunks ?? 8}</span>
+                 </div>
+               </div>
+             )}
+             {onReEmbedVault && (
+               <div className="mb-4">
+                 <button
+                   type="button"
+                   onClick={async () => {
+                     setRagEmbedding(true);
+                     try {
+                       await onReEmbedVault();
+                     } finally {
+                       setRagEmbedding(false);
+                     }
+                   }}
+                   disabled={ragEmbedding}
+                   className="py-2.5 px-5 rounded-lg bg-amber-600 text-white text-[10px] font-black uppercase tracking-widest hover:bg-amber-500 disabled:opacity-50 flex items-center gap-2"
+                 >
+                   {ragEmbedding ? <RefreshCw size={14} className="animate-spin" /> : <Archive size={14} />}
+                   Re-embed vault
+                 </button>
+                 <p className="text-[9px] text-slate-500 mt-1">Chunk and embed aiContext, text, signals, wikis, timeline, hypothesis. First run downloads the model (~23MB).</p>
+               </div>
+             )}
+             {onRagDebugQuery && (
+               <div className="pt-4 border-t border-slate-500/20">
+                 <h4 className="text-[10px] font-black uppercase text-slate-500 flex items-center gap-2 mb-2">
+                   <Bug size={14} /> RAG Debug
+                 </h4>
+                 <div className="flex gap-2 mb-2">
+                   <input
+                     type="text"
+                     value={ragDebugQuery}
+                     onChange={(e) => setRagDebugQuery(e.target.value)}
+                     placeholder="Query to retrieve chunks..."
+                     className={`flex-1 py-2 px-3 rounded-lg text-sm border ${isDarkMode ? 'bg-slate-800 border-slate-600' : 'bg-white border-slate-300'}`}
+                   />
+                   <button
+                     type="button"
+                     onClick={async () => {
+                       if (!ragDebugQuery.trim()) return;
+                       setRagDebugLoading(true);
+                       setRagDebugResult(null);
+                       try {
+                         const r = await onRagDebugQuery(ragDebugQuery.trim());
+                         setRagDebugResult(r);
+                       } finally {
+                         setRagDebugLoading(false);
+                       }
+                     }}
+                     disabled={ragDebugLoading}
+                     className="py-2 px-4 rounded-lg bg-slate-600 text-white text-[10px] font-bold uppercase disabled:opacity-50"
+                   >
+                     {ragDebugLoading ? '…' : 'Run'}
+                   </button>
+                 </div>
+                 {ragDebugResult && (
+                   <div className={`rounded-lg border p-3 max-h-48 overflow-y-auto text-[10px] ${isDarkMode ? 'bg-slate-800 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
+                     <p className="font-bold mb-2">{ragDebugResult.chunks.length} chunk(s)</p>
+                     {ragDebugResult.chunks.map((c, i) => (
+                       <div key={c.id} className="mb-2 pb-2 border-b border-slate-500/20 last:border-0">
+                         <span className="text-slate-500">[{c.metadata.type}]</span> {c.text.slice(0, 120)}…
+                       </div>
+                     ))}
+                   </div>
+                 )}
+               </div>
+             )}
+             </section>
         </header>
 
         {/* What the app does */}
@@ -278,23 +523,104 @@ const SettingsView: React.FC<Props> = ({
               </div>
            </section>
 
-           {/* AI / LLM: Gemini vs Ollama (local) */}
+           {/* AI / LLM: cloud vs local */}
            <section className={`p-8 rounded-[3rem] border shadow-sm ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
               <div className="flex items-center justify-between mb-6">
                  <div className="flex items-center gap-3">
                     <Zap size={20} className="text-amber-500" />
                     <h3 className="text-xs font-black uppercase tracking-widest">AI / LLM Provider</h3>
                  </div>
+
+        {openProviderGuide && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+            <div className={`w-full max-w-md mx-4 rounded-2xl p-6 border ${isDarkMode ? 'bg-slate-950 border-slate-700 text-slate-100' : 'bg-white border-slate-200 text-slate-900'}`}>
+              <div className="flex items-center justify-between mb-4">
+                <h4 className="text-xs font-black uppercase tracking-widest flex items-center gap-2">
+                  <InfoIcon size={16} className="text-indigo-500" />
+                  {openProviderGuide === 'grok' && 'Grok setup instructions'}
+                  {openProviderGuide === 'kimi' && 'Kimi setup instructions'}
+                  {openProviderGuide === 'claude' && 'Claude setup instructions'}
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => setOpenProviderGuide(null)}
+                  className="text-xs font-bold uppercase text-slate-500 hover:text-slate-300"
+                >
+                  Close
+                </button>
+              </div>
+              <div className="space-y-3 text-[11px] leading-relaxed">
+                {openProviderGuide === 'grok' && (
+                  <>
+                    <p>1. Go to <code className="px-1 rounded bg-slate-100 dark:bg-slate-900">api.x.ai</code>.</p>
+                    <p>2. Sign up or log in with your X account.</p>
+                    <p>3. Generate an API key from the dashboard.</p>
+                    <p>4. Paste the key into the Grok API key field above.</p>
+                    <p>Endpoint: <code className="px-1 rounded bg-slate-100 dark:bg-slate-900">https://api.x.ai/v1</code></p>
+                    <p>Models: <code className="px-1 rounded bg-slate-100 dark:bg-slate-900">grok-beta</code> (text), <code className="px-1 rounded bg-slate-100 dark:bg-slate-900">mixtral-8x7b</code> (alt).</p>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">Note: Free tier is limited. Heavy use (large cases, many runs) will consume paid quota.</p>
+                  </>
+                )}
+                {openProviderGuide === 'kimi' && (
+                  <>
+                    <p>1. Visit <code className="px-1 rounded bg-slate-100 dark:bg-slate-900">moonshot.ai/developers</code>.</p>
+                    <p>2. Create a developer account.</p>
+                    <p>3. Get your API key from the dashboard.</p>
+                    <p>4. Paste the key into the Kimi API key field above.</p>
+                    <p>Endpoint: <code className="px-1 rounded bg-slate-100 dark:bg-slate-900">https://api.moonshot.cn/v1</code></p>
+                    <p>Models: <code className="px-1 rounded bg-slate-100 dark:bg-slate-900">kimi</code> (multilingual).</p>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">Note: Very strong for Chinese / Tagalog. Always check latest token rates on the Moonshot pricing page.</p>
+                  </>
+                )}
+                {openProviderGuide === 'claude' && (
+                  <>
+                    <p>1. Go to <code className="px-1 rounded bg-slate-100 dark:bg-slate-900">anthropic.com/api</code>.</p>
+                    <p>2. Sign up for API access (or log in).</p>
+                    <p>3. Generate an API key from the console.</p>
+                    <p>4. Paste the key into the Claude API key field above.</p>
+                    <p>Endpoint: <code className="px-1 rounded bg-slate-100 dark:bg-slate-900">https://api.anthropic.com/v1</code></p>
+                    <p>Models: <code className="px-1 rounded bg-slate-100 dark:bg-slate-900">claude-3-haiku</code> (fast), <code className="px-1 rounded bg-slate-100 dark:bg-slate-900">claude-3-sonnet</code> (balanced).</p>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">Note: Claude emphasizes safety and instruction-following. For best results, keep prompts explicit and use the docs for prompt-engineering patterns.</p>
+                  </>
+                )}
+              </div>
+              <div className="mt-6 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setOpenProviderGuide(null)}
+                  className="py-2 px-4 rounded-xl bg-indigo-600 text-white text-[10px] font-black uppercase tracking-widest hover:bg-indigo-500"
+                >
+                  OK
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
               </div>
               <div className="space-y-4">
                  <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest leading-relaxed">
-                    Choose cloud (Gemini), local Ollama, or LM Studio for Run AI and Wiki synthesis. OCR uses PDF.js; Run AI with LM Studio sends page images to your local vision model.
+                   Choose cloud (Gemini / Grok / Kimi / Claude), local Ollama, or LM Studio for Run AI and Wiki synthesis. OCR uses PDF.js; Run AI with LM Studio sends page images to your local vision model.
                  </p>
                  <div className="flex flex-wrap gap-4">
                     <label className={`flex-1 min-w-[120px] p-4 rounded-2xl border cursor-pointer transition-all ${llmProvider === 'gemini' ? 'border-indigo-500 bg-indigo-500/10' : isDarkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-slate-50'}`}>
                        <input type="radio" name="llm" checked={llmProvider === 'gemini'} onChange={() => handleLLMProviderChange('gemini')} className="sr-only" />
                        <span className="text-[10px] font-black uppercase">Gemini (cloud)</span>
-                       <p className="text-[9px] text-slate-500 mt-1">Requires API key above</p>
+                       <p className="text-[9px] text-slate-500 mt-1">Requires GEMINI_API_KEY (.env)</p>
+                    </label>
+                    <label className={`flex-1 min-w-[120px] p-4 rounded-2xl border cursor-pointer transition-all ${llmProvider === 'grok' ? 'border-amber-500 bg-amber-500/10' : isDarkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-slate-50'}`}>
+                       <input type="radio" name="llm" checked={llmProvider === 'grok'} onChange={() => handleLLMProviderChange('grok')} className="sr-only" />
+                       <span className="text-[10px] font-black uppercase">Grok (xAI)</span>
+                       <p className="text-[9px] text-slate-500 mt-1">Cloud, X-linked account</p>
+                    </label>
+                    <label className={`flex-1 min-w-[120px] p-4 rounded-2xl border cursor-pointer transition-all ${llmProvider === 'kimi' ? 'border-emerald-500 bg-emerald-500/10' : isDarkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-slate-50'}`}>
+                       <input type="radio" name="llm" checked={llmProvider === 'kimi'} onChange={() => handleLLMProviderChange('kimi')} className="sr-only" />
+                       <span className="text-[10px] font-black uppercase">Kimi (Moonshot)</span>
+                       <p className="text-[9px] text-slate-500 mt-1">Multilingual, CN-focused</p>
+                    </label>
+                    <label className={`flex-1 min-w-[120px] p-4 rounded-2xl border cursor-pointer transition-all ${llmProvider === 'claude' ? 'border-sky-500 bg-sky-500/10' : isDarkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-slate-50'}`}>
+                       <input type="radio" name="llm" checked={llmProvider === 'claude'} onChange={() => handleLLMProviderChange('claude')} className="sr-only" />
+                       <span className="text-[10px] font-black uppercase">Claude (Anthropic)</span>
+                       <p className="text-[9px] text-slate-500 mt-1">Safety-first, reasoning</p>
                     </label>
                     <label className={`flex-1 min-w-[120px] p-4 rounded-2xl border cursor-pointer transition-all ${llmProvider === 'ollama' ? 'border-emerald-500 bg-emerald-500/10' : isDarkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-slate-50'}`}>
                        <input type="radio" name="llm" checked={llmProvider === 'ollama'} onChange={() => handleLLMProviderChange('ollama')} className="sr-only" />
@@ -307,6 +633,48 @@ const SettingsView: React.FC<Props> = ({
                        <p className="text-[9px] text-slate-500 mt-1">Uses Local API URL above</p>
                     </label>
                  </div>
+                 {(llmProvider === 'grok' || llmProvider === 'kimi' || llmProvider === 'claude') && (
+                   <div className={`mt-4 p-4 rounded-2xl border ${isDarkMode ? 'bg-slate-950/50 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
+                     <div className="flex items-start justify-between gap-4 flex-wrap">
+                       <div className="flex-1 min-w-[180px]">
+                         <label className="block text-[9px] font-black uppercase tracking-widest text-slate-500 mb-1">
+                           {llmProvider === 'grok' && 'Grok API key'}
+                           {llmProvider === 'kimi' && 'Kimi API key'}
+                           {llmProvider === 'claude' && 'Claude API key'}
+                         </label>
+                         <input
+                           type="password"
+                           value={llmProvider === 'grok' ? grokApiKey : llmProvider === 'kimi' ? kimiApiKey : claudeApiKey}
+                           onChange={(e) => {
+                             const v = e.target.value;
+                             if (llmProvider === 'grok') {
+                               setGrokApiKey(v);
+                               setGrokApiKeyInStorage(v);
+                             } else if (llmProvider === 'kimi') {
+                               setKimiApiKey(v);
+                               setKimiApiKeyInStorage(v);
+                             } else {
+                               setClaudeApiKey(v);
+                               setClaudeApiKeyInStorage(v);
+                             }
+                           }}
+                           placeholder="Paste provider API key…"
+                           className={`w-full py-2 px-3 rounded-xl text-[10px] font-mono border ${isDarkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-200 text-slate-900'}`}
+                         />
+                         <p className="text-[8px] text-slate-500 mt-1">
+                           Stored only in this browser (localStorage). Used for Run AI, Synthesize, and Wiki generation.
+                         </p>
+                       </div>
+                       <button
+                         type="button"
+                         onClick={() => setOpenProviderGuide(llmProvider as 'grok' | 'kimi' | 'claude')}
+                         className="flex items-center gap-2 py-2 px-4 rounded-xl bg-slate-900 text-white text-[9px] font-black uppercase tracking-widest hover:bg-slate-800"
+                       >
+                         <InfoIcon size={12} /> Setup instructions
+                       </button>
+                     </div>
+                   </div>
+                 )}
                  {llmProvider === 'ollama' && (
                    <div className={`p-4 rounded-2xl border ${isDarkMode ? 'bg-slate-950/50 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
                       <div className="flex items-center justify-between mb-2">

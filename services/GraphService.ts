@@ -1,0 +1,211 @@
+/**
+ * Knowledge graph: Graphology-based structure for entities and relations.
+ * Nodes = people/orgs from entities + manualSignals + wikis; edges = relations from AI or manual.
+ * Serializes to JSON for VaultService.saveProjectState("graph").
+ */
+
+import { DirectedGraph } from 'graphology';
+import type { DocumentData, ManualSignal, ForensicWiki } from '../types';
+
+export type GraphNodeAttributes = {
+  label: string;
+  type: string; // Person | Org | Gov | Other | Wiki
+  color?: string;
+  stance?: string; // Opposition | Friend | Pro | Neutral
+  evidenceDocIds?: string[];
+};
+
+export type GraphEdgeAttributes = {
+  type: string; // e.g. "appointed", "threatened", "reported"
+  evidence?: string;
+  evidenceDocIds?: string[];
+  stance?: string;
+};
+
+export type GraphInstance = DirectedGraph<GraphNodeAttributes, GraphEdgeAttributes>;
+
+export type SerializedGraphState = ReturnType<GraphInstance['export']>;
+
+const NODE_COLORS: Record<string, string> = {
+  Person: '#3b82f6',
+  Org: '#22c55e',
+  Gov: '#8b5cf6',
+  Other: '#94a3b8',
+  Wiki: '#f59e0b',
+};
+
+const STANCE_COLORS: Record<string, string> = {
+  Opposition: '#ef4444',
+  Friend: '#22c55e',
+  Pro: '#3b82f6',
+  Neutral: '#94a3b8',
+};
+
+function nodeId(name: string): string {
+  return (name || '').trim().toLowerCase().replace(/\s+/g, '_').slice(0, 120) || `n_${Date.now()}`;
+}
+
+function nodeColor(attrs: GraphNodeAttributes): string {
+  if (attrs.stance && STANCE_COLORS[attrs.stance]) return STANCE_COLORS[attrs.stance];
+  return attrs.color || NODE_COLORS[attrs.type] || NODE_COLORS.Other;
+}
+
+/** Create an empty directed graph. */
+export function createGraph(): GraphInstance {
+  return new DirectedGraph<GraphNodeAttributes, GraphEdgeAttributes>();
+}
+
+/** Deserialize from JSON (e.g. from VaultService.getProjectState("graph")). */
+export function deserializeGraph(data: unknown): GraphInstance | null {
+  if (!data || typeof data !== 'object') return null;
+  try {
+    const graph = DirectedGraph.from(data as SerializedGraphState);
+    return graph as GraphInstance;
+  } catch {
+    return null;
+  }
+}
+
+/** Serialize to JSON for persistence. */
+export function serializeGraph(graph: GraphInstance): SerializedGraphState {
+  return graph.export();
+}
+
+/** Add or merge nodes from documents (entities + manualSignals) and wikis. Dedupe by id. */
+export function addFromNer(
+  graph: GraphInstance,
+  documents: DocumentData[],
+  wikis: ForensicWiki[]
+): void {
+  const seen = new Set<string>();
+
+  documents.forEach(doc => {
+    (doc.entities || []).forEach(e => {
+      const id = nodeId(e.name);
+      if (!id || id.length < 2) return;
+      if (seen.has(id)) return;
+      seen.add(id);
+      if (!graph.hasNode(id)) {
+        graph.addNode(id, {
+          label: e.name.trim(),
+          type: e.type || 'Other',
+          color: NODE_COLORS[e.type] || NODE_COLORS.Other,
+          evidenceDocIds: [doc.id],
+        });
+      } else {
+        const attrs = graph.getNodeAttributes(id);
+        const docIds = new Set(attrs.evidenceDocIds || []);
+        docIds.add(doc.id);
+        graph.setNodeAttribute(id, 'evidenceDocIds', Array.from(docIds));
+      }
+    });
+
+    (doc.manualSignals || []).forEach((sig: ManualSignal) => {
+      const name = (sig.value || '').trim();
+      if (!name || name.length < 2) return;
+      const id = nodeId(name);
+      if (seen.has(id)) return;
+      seen.add(id);
+      const type = sig.category === 'Person' ? 'Person' : sig.category === 'Entity' ? 'Org' : 'Other';
+      if (!graph.hasNode(id)) {
+        graph.addNode(id, {
+          label: name,
+          type,
+          color: NODE_COLORS[type],
+          stance: sig.politicalBias === 'None' ? undefined : sig.politicalBias,
+          evidenceDocIds: [doc.id],
+        });
+      } else {
+        const attrs = graph.getNodeAttributes(id);
+        const docIds = new Set(attrs.evidenceDocIds || []);
+        docIds.add(doc.id);
+        graph.setNodeAttribute(id, 'evidenceDocIds', Array.from(docIds));
+      }
+    });
+  });
+
+  (wikis || []).forEach(wiki => {
+    const name = (wiki.name || '').trim();
+    if (!name || name.length < 2) return;
+    const id = nodeId(name);
+    if (seen.has(id)) return;
+    seen.add(id);
+    if (!graph.hasNode(id)) {
+      graph.addNode(id, {
+        label: name,
+        type: 'Wiki',
+        color: NODE_COLORS.Wiki,
+        stance: wiki.politicalLean && wiki.politicalLean !== 'None' ? wiki.politicalLean : undefined,
+        evidenceDocIds: wiki.supportingDocIds || [],
+      });
+    }
+  });
+}
+
+/** Add directed edges from AI-extracted relations. Dedupe by source+target+type. */
+export function addFromAiRelations(
+  graph: GraphInstance,
+  relations: Array<{ source: string; target: string; type: string; evidence?: string }>,
+  evidenceDocId?: string
+): void {
+  const edgeKey = (a: string, b: string, t: string) => `${nodeId(a)}::${nodeId(b)}::${t}`;
+  const seen = new Set<string>();
+
+  relations.forEach(rel => {
+    const src = (rel.source || '').trim();
+    const tgt = (rel.target || '').trim();
+    if (!src || !tgt) return;
+    const srcId = nodeId(src);
+    const tgtId = nodeId(tgt);
+    if (srcId === tgtId) return;
+    const key = edgeKey(src, tgt, rel.type || 'related');
+    if (seen.has(key)) return;
+    seen.add(key);
+
+    if (!graph.hasNode(srcId)) graph.addNode(srcId, { label: src, type: 'Other', color: NODE_COLORS.Other });
+    if (!graph.hasNode(tgtId)) graph.addNode(tgtId, { label: tgt, type: 'Other', color: NODE_COLORS.Other });
+
+    if (!graph.hasDirectedEdge(srcId, tgtId)) {
+      graph.addDirectedEdge(srcId, tgtId, {
+        type: rel.type || 'related',
+        evidence: rel.evidence?.slice(0, 300),
+        evidenceDocIds: evidenceDocId ? [evidenceDocId] : [],
+      });
+    }
+  });
+}
+
+/** Convert graphology graph to { nodes, links } for react-force-graph. */
+export function getGraphData(graph: GraphInstance | null): { nodes: Array<{ id: string; [k: string]: unknown }>; links: Array<{ source: string; target: string; [k: string]: unknown }> } {
+  if (!graph || graph.order === 0) {
+    return { nodes: [], links: [] };
+  }
+  const nodes = graph.mapNodes((id, attrs) => ({
+    id,
+    label: attrs.label || id,
+    type: attrs.type,
+    color: nodeColor(attrs),
+    stance: attrs.stance,
+    evidenceDocIds: attrs.evidenceDocIds,
+  }));
+  const links = graph.mapEdges((_, attrs, source, target) => ({
+    source,
+    target,
+    type: attrs.type,
+    evidence: attrs.evidence,
+    stance: attrs.stance,
+  }));
+  return { nodes, links };
+}
+
+/** Build graph from current documents + wikis, optionally merging into existing graph. */
+export function buildGraph(
+  documents: DocumentData[],
+  wikis: ForensicWiki[],
+  existingSerialized: SerializedGraphState | null
+): SerializedGraphState {
+  const graph = existingSerialized ? deserializeGraph(existingSerialized) : null;
+  const g = graph || createGraph();
+  addFromNer(g, documents, wikis);
+  return serializeGraph(g);
+}
