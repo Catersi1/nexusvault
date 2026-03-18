@@ -101,13 +101,17 @@ interface Props {
   onBack: () => void;
   onUpdateDoc: (doc: DocumentData) => void;
   onRunOcr?: (docId: string) => void;
+  /** Optional: re-run Deep Scan / NLP on a cleaned document. */
+  onDeepScan?: (doc: DocumentData) => Promise<void>;
   isDarkMode: boolean;
   wikis: ForensicWiki[];
   setWikis: React.Dispatch<React.SetStateAction<ForensicWiki[]>>;
   maxTranslationChunkSize?: number;
 }
 
-const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDarkMode, wikis, setWikis, maxTranslationChunkSize = 2500 }) => {
+const SIGNAL_CATEGORIES: ManualSignal['category'][] = ['Person', 'Entity', 'Location', 'Publisher', 'Author', 'Document', 'Official Record', 'Topic'];
+
+const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDeepScan, isDarkMode, wikis, setWikis, maxTranslationChunkSize = 2500 }) => {
   const [viewMode, setViewMode] = useState<'source' | 'transcript'>('transcript');
   const [sidebarMode, setSidebarMode] = useState<'pages' | 'signals' | 'intel' | 'events' | 'locations'>('pages');
   const [showSidebar, setShowSidebar] = useState(false);
@@ -119,10 +123,17 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
 
   // Form States
   const [newEvent, setNewEvent] = useState({ event: '', date: '' });
-  const [newSignal, setNewSignal] = useState({ value: '', category: 'Person' as ManualSignal['category'], bias: 'Neutral', politicalBias: 'None' as PoliticalLean, trustScore: 50 });
+  const [newSignal, setNewSignal] = useState({
+    value: '',
+    category: 'Person' as ManualSignal['category'],
+    bias: 'Neutral',
+    politicalBias: 'None' as PoliticalLean,
+    trustScore: 50,
+    forensicRole: '',
+  });
   const [newBit, setNewBit] = useState({ text: '', type: 'Insight' as InfoBitType });
   const [editingSignalId, setEditingSignalId] = useState<string | null>(null);
-  const [editSignalDraft, setEditSignalDraft] = useState<{ value: string; category: ManualSignal['category'] }>({ value: '', category: 'Person' });
+  const [editSignalDraft, setEditSignalDraft] = useState<{ value: string; category: ManualSignal['category']; forensicRole: string }>({ value: '', category: 'Person', forensicRole: '' });
   const [docZoom, setDocZoom] = useState(100); // 75–200
   const [offlineLlmLoading, setOfflineLlmLoading] = useState(false);
   const [offlineLlmProgress, setOfflineLlmProgress] = useState<InitProgressReport | null>(null);
@@ -132,6 +143,9 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
   const [nonEntityPreview, setNonEntityPreview] = useState<ManualSignal[] | null>(null);
   const [pinningGlobal, setPinningGlobal] = useState<string | null>(null);
   const [pinnedGlobalIds, setPinnedGlobalIds] = useState<string[]>([]);
+  const [editingOcrText, setEditingOcrText] = useState(false);
+  const [editedOcrText, setEditedOcrText] = useState<string | null>(null);
+  const [savingOcrEdits, setSavingOcrEdits] = useState(false);
 
   useEffect(() => { setEditingSignalId(null); }, [doc?.id]);
   useEffect(() => {
@@ -143,6 +157,13 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
   const zoomReset = () => setDocZoom(100);
 
   if (!doc) return <div className="p-20 text-center opacity-40 uppercase font-black tracking-widest">Registry Locked</div>;
+
+  useEffect(() => {
+    // Reset OCR edit buffer when document changes
+    setEditingOcrText(false);
+    setEditedOcrText(null);
+    setSavingOcrEdits(false);
+  }, [doc.id]);
 
   const scrollToPage = (index: number) => {
     const elId = viewMode === 'transcript' ? `page-marker-${index + 1}` : `page-image-${index + 1}`;
@@ -156,15 +177,16 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
     const signal: ManualSignal = {
       id: `sig-${Date.now()}`,
       category: newSignal.category,
-      value: newSignal.value,
+      value: newSignal.value.trim(),
       bias: newSignal.bias,
       politicalBias: newSignal.politicalBias,
       trustScore: newSignal.trustScore,
       priorConvictions: 'Unknown',
+      forensicRole: newSignal.forensicRole.trim() || undefined,
       linkedBitIds: []
     };
     onUpdateDoc({ ...doc, manualSignals: [signal, ...doc.manualSignals] });
-    setNewSignal({ value: '', category: 'Person', bias: 'Neutral', politicalBias: 'None', trustScore: 50 });
+    setNewSignal({ value: '', category: 'Person', bias: 'Neutral', politicalBias: 'None', trustScore: 50, forensicRole: '' });
   };
 
   const handleAddBit = () => {
@@ -183,7 +205,7 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
     onUpdateDoc({ ...doc, manualSignals: doc.manualSignals.filter(s => s.id !== id) });
   };
 
-  const updateSignal = (id: string, updates: Partial<Pick<ManualSignal, 'politicalBias' | 'trustScore' | 'priorConvictions' | 'value' | 'category'>>) => {
+  const updateSignal = (id: string, updates: Partial<Pick<ManualSignal, 'politicalBias' | 'trustScore' | 'priorConvictions' | 'value' | 'category' | 'forensicRole'>>) => {
     onUpdateDoc({
       ...doc,
       manualSignals: doc.manualSignals.map(s => s.id === id ? { ...s, ...updates } : s)
@@ -192,14 +214,18 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
 
   const startEditingSignal = (sig: ManualSignal) => {
     setEditingSignalId(sig.id);
-    setEditSignalDraft({ value: sig.value, category: sig.category });
+    setEditSignalDraft({ value: sig.value, category: sig.category, forensicRole: sig.forensicRole ?? '' });
   };
 
   const saveEditingSignal = () => {
     if (!editingSignalId) return;
     const value = editSignalDraft.value.trim();
     if (value) {
-      updateSignal(editingSignalId, { value, category: editSignalDraft.category });
+      updateSignal(editingSignalId, {
+        value,
+        category: editSignalDraft.category,
+        forensicRole: editSignalDraft.forensicRole.trim() || undefined,
+      });
     }
     setEditingSignalId(null);
   };
@@ -391,37 +417,62 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
               <button onClick={() => setViewMode('transcript')} className={`px-3 py-1 rounded-lg text-[8px] font-black uppercase transition-all ${viewMode === 'transcript' ? 'bg-white dark:bg-slate-700 shadow-sm' : 'text-slate-500'}`}>Text</button>
               <button onClick={() => setViewMode('source')} className={`px-3 py-1 rounded-lg text-[8px] font-black uppercase transition-all ${viewMode === 'source' ? 'bg-white dark:bg-slate-700 shadow-sm' : 'text-slate-500'}`}>PDF</button>
            </div>
-           {viewMode === 'transcript' && doc?.textContent?.trim() && (
-             <div className={`flex items-center gap-2 flex-wrap rounded-xl border p-1 ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
-               <button
-                 onClick={() => setShowTranslated(!showTranslated)}
-                 className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[8px] font-black uppercase transition-all ${showTranslated ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30' : 'text-slate-500'}`}
-                 title="Show English translation when available"
-               >
-                 <Languages size={12} /> Translated
-               </button>
-               {showTranslated && (
-                 <button
-                   onClick={() => setSideBySideTranslation(!sideBySideTranslation)}
-                   className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[8px] font-black uppercase transition-all ${sideBySideTranslation ? 'bg-slate-600 text-white' : 'text-slate-500'}`}
-                   title="Original left, translation right"
-                 >
-                   <Columns size={12} /> Side-by-side
-                 </button>
-               )}
-               {showTranslated && !doc.translatedText && (
-                 <button
-                   onClick={handleTranslateDoc}
-                   disabled={translatingDoc}
-                   className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white text-[8px] font-black uppercase"
-                   title="Translate Tagalog to English (offline NLLB)"
-                 >
-                   {translatingDoc ? <Loader2 size={12} className="animate-spin" /> : <Languages size={12} />}
-                   {translatingDoc && translationProgress ? translationProgress.slice(0, 20) : 'Translate this doc'}
-                 </button>
-               )}
-             </div>
-           )}
+          {viewMode === 'transcript' && doc?.textContent?.trim() && (
+            <div className={`flex items-center gap-2 flex-wrap rounded-xl border p-1 ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
+              <button
+                onClick={() => setShowTranslated(!showTranslated)}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[8px] font-black uppercase transition-all ${showTranslated ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30' : 'text-slate-500'}`}
+                title="Show English translation when available"
+              >
+                <Languages size={12} /> Translated
+              </button>
+              {showTranslated && (
+                <button
+                  onClick={() => setSideBySideTranslation(!sideBySideTranslation)}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[8px] font-black uppercase transition-all ${sideBySideTranslation ? 'bg-slate-600 text-white' : 'text-slate-500'}`}
+                  title="Original left, translation right"
+                >
+                  <Columns size={12} /> Side-by-side
+                </button>
+              )}
+              {showTranslated && !doc.translatedText && (
+                <button
+                  onClick={handleTranslateDoc}
+                  disabled={translatingDoc}
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white text-[8px] font-black uppercase"
+                  title="Translate Tagalog to English (offline NLLB)"
+                >
+                  {translatingDoc ? <Loader2 size={12} className="animate-spin" /> : <Languages size={12} />}
+                  {translatingDoc && translationProgress ? translationProgress.slice(0, 20) : 'Translate this doc'}
+                </button>
+              )}
+              <div className="ml-auto flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !editingOcrText;
+                    setEditingOcrText(next);
+                    if (next && editedOcrText == null) {
+                      setEditedOcrText(doc.textContent || '');
+                    }
+                  }}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[8px] font-black uppercase border transition-all ${
+                    editingOcrText
+                      ? isDarkMode
+                        ? 'bg-slate-700 border-slate-500 text-emerald-300'
+                        : 'bg-white border-emerald-500 text-emerald-600'
+                      : isDarkMode
+                        ? 'border-slate-600 text-slate-400 hover:bg-slate-700'
+                        : 'border-slate-300 text-slate-500 hover:bg-white'
+                  }`}
+                  title="Toggle manual cleanup of extracted OCR text"
+                >
+                  <Pencil size={11} />
+                  {editingOcrText ? 'Editing OCR' : 'Edit OCR text'}
+                </button>
+              </div>
+            </div>
+          )}
            <div className={`flex items-center gap-0.5 rounded-xl border ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'}`} title="Document zoom">
              <button onClick={zoomOut} className="p-2 rounded-l-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors" aria-label="Zoom out"><ZoomOut size={14} /></button>
              <button onClick={zoomReset} className="min-w-[2.25rem] py-2 text-[9px] font-black tabular-nums" aria-label="Reset zoom">{docZoom}%</button>
@@ -438,13 +489,61 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
         {/* Responsive Secondary Sidebar */}
         <aside className={`${showSidebar ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 md:translate-y-0 md:opacity-100'} absolute md:relative top-0 left-0 right-0 md:right-auto md:w-72 lg:w-80 h-auto md:h-full border-b md:border-b-0 md:border-r flex flex-col overflow-hidden flex-shrink-0 transition-all duration-300 z-40 ${isDarkMode ? 'bg-slate-900 border-slate-800 shadow-2xl' : 'bg-slate-50 border-slate-100 shadow-lg'}`}>
           <div className="p-2 border-b flex gap-1 bg-slate-950/5">
-             <button onClick={() => setSidebarMode('pages')} className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'pages' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}>Index</button>
-             <button onClick={() => setSidebarMode('signals')} className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'signals' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}>Signals</button>
-             <button onClick={() => setSidebarMode('intel')} className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'intel' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}>Intel</button>
-             <button onClick={() => setSidebarMode('events')} className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-1 ${sidebarMode === 'events' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}>
-               Events{sortedTimeline.length > 0 ? <span className="min-w-[1.25rem] h-5 px-1 rounded-md bg-indigo-500/80 text-white text-[8px] flex items-center justify-center">{sortedTimeline.length}</span> : null}
+             <button
+               onClick={() => setSidebarMode('pages')}
+               className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'pages' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}
+             >
+               Index
+               {doc.pagePreviews.length > 0 && (
+                 <span className="ml-1 min-w-[1.1rem] h-4 px-1 rounded-md bg-slate-900/60 text-white text-[8px] inline-flex items-center justify-center">
+                   {doc.pagePreviews.length}
+                 </span>
+               )}
              </button>
-             <button onClick={() => setSidebarMode('locations')} className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'locations' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}>Locations</button>
+             <button
+               onClick={() => setSidebarMode('signals')}
+               className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'signals' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}
+             >
+               Signals
+               {(doc.manualSignals ?? []).length > 0 && (
+                 <span className="ml-1 min-w-[1.1rem] h-4 px-1 rounded-md bg-slate-900/60 text-white text-[8px] inline-flex items-center justify-center">
+                   {(doc.manualSignals ?? []).length}
+                 </span>
+               )}
+             </button>
+             <button
+               onClick={() => setSidebarMode('intel')}
+               className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'intel' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}
+             >
+               Intel
+               {(doc.infoFound ?? []).length > 0 && (
+                 <span className="ml-1 min-w-[1.1rem] h-4 px-1 rounded-md bg-slate-900/60 text-white text-[8px] inline-flex items-center justify-center">
+                   {(doc.infoFound ?? []).length}
+                 </span>
+               )}
+             </button>
+             <button
+               onClick={() => setSidebarMode('events')}
+               className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-1 ${sidebarMode === 'events' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}
+             >
+               Events
+               {sortedTimeline.length > 0 && (
+                 <span className="min-w-[1.25rem] h-4 px-1 rounded-md bg-slate-900/60 text-white text-[8px] flex items-center justify-center">
+                   {sortedTimeline.length}
+                 </span>
+               )}
+             </button>
+             <button
+               onClick={() => setSidebarMode('locations')}
+               className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'locations' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}
+             >
+               Locations
+               {readerLocationsCombined.length > 0 && (
+                 <span className="ml-1 min-w-[1.1rem] h-4 px-1 rounded-md bg-slate-900/60 text-white text-[8px] inline-flex items-center justify-center">
+                   {readerLocationsCombined.length}
+                 </span>
+               )}
+             </button>
           </div>
 
           <div className="flex-1 overflow-y-auto p-4 space-y-6 max-h-[50vh] md:max-h-full scrollbar-hide">
@@ -460,18 +559,24 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
             ) : sidebarMode === 'signals' ? (
               <div className="space-y-6">
                  <div className="space-y-3">
-                    <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Tag Forensics Subject</p>
+                    <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Tag Signal</p>
                     <input 
                       value={newSignal.value} onChange={e => setNewSignal({...newSignal, value: e.target.value})}
-                      placeholder="Subject Name..."
+                      placeholder="Name, title, or record..."
                       className={`w-full p-2.5 rounded-xl text-[10px] font-black border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200 shadow-inner'}`}
+                    />
+                    <textarea
+                      value={newSignal.forensicRole}
+                      onChange={e => setNewSignal({ ...newSignal, forensicRole: e.target.value })}
+                      placeholder="Description / why this matters..."
+                      className={`w-full h-20 p-2.5 rounded-xl text-[10px] font-medium border outline-none resize-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200 shadow-inner'}`}
                     />
                     <div className="flex gap-2">
                       <select 
                         value={newSignal.category} onChange={e => setNewSignal({...newSignal, category: e.target.value as ManualSignal['category']})}
                         className={`flex-1 p-2 rounded-xl text-[8px] font-black uppercase border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
                       >
-                        {['Person', 'Entity', 'Location', 'Publisher', 'Author'].map(c => <option key={c} value={c}>{c}</option>)}
+                        {SIGNAL_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
                       </select>
                       <button onClick={handleAddSignal} className="p-2 bg-indigo-600 text-white rounded-xl shadow-lg"><Plus size={16} /></button>
                     </div>
@@ -583,8 +688,14 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
                                   onChange={e => setEditSignalDraft(d => ({ ...d, category: e.target.value as ManualSignal['category'] }))}
                                   className={`w-full p-1.5 rounded text-[8px] font-black border outline-none ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200'}`}
                                 >
-                                  {['Person', 'Entity', 'Location', 'Publisher', 'Author'].map(c => <option key={c} value={c}>{c}</option>)}
+                                  {SIGNAL_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
                                 </select>
+                                <textarea
+                                  value={editSignalDraft.forensicRole}
+                                  onChange={e => setEditSignalDraft(d => ({ ...d, forensicRole: e.target.value }))}
+                                  placeholder="Description / notes..."
+                                  className={`w-full h-20 p-1.5 rounded text-[9px] font-medium border outline-none resize-none ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200'}`}
+                                />
                                 <div className="flex gap-1.5 mt-1.5">
                                   <button onClick={saveEditingSignal} className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded bg-indigo-600 text-white text-[8px] font-black"><Save size={10} /> Save</button>
                                   <button onClick={cancelEditingSignal} className="flex-1 py-1.5 rounded border border-slate-400 text-slate-500 text-[8px] font-black">Cancel</button>
@@ -599,6 +710,11 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
                               >
                                 <p className="text-[10px] font-black truncate">{sig.value}</p>
                                 <p className="text-[7px] font-bold text-slate-500 uppercase">{sig.category}</p>
+                                {sig.forensicRole?.trim() && (
+                                  <p className={`mt-1 text-[9px] leading-snug line-clamp-2 ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+                                    {sig.forensicRole}
+                                  </p>
+                                )}
                               </button>
                             )}
                           </div>
@@ -825,7 +941,7 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
                        <p className="text-sm text-center text-slate-500 dark:text-slate-400 mb-4">No translation yet. Enable &quot;Auto-translate Tagalog docs&quot; in Settings and run Process, or click <strong>Translate this doc</strong> above.</p>
                        <p className="text-[10px] text-center text-slate-400">Offline NLLB (Tagalog → English). First run may download the model.</p>
                      </div>
-                   ) : sideBySideTranslation && doc.translatedText ? (
+                  ) : sideBySideTranslation && doc.translatedText ? (
                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                        <div>
                          <p className="text-[9px] font-black uppercase text-slate-500 mb-2">Original</p>
@@ -848,6 +964,45 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, isDar
                          <div className={`whitespace-pre-wrap font-sans text-sm leading-relaxed ${isDarkMode ? 'text-slate-300' : 'text-slate-600'}`}>
                            {doc.translatedText}
                          </div>
+                       </div>
+                     </div>
+                   ) : editingOcrText ? (
+                     <div className="space-y-2">
+                       <p className="text-[9px] font-black uppercase text-slate-500 mb-1">
+                         Clean extracted text (edits affect Process / Deep Scan)
+                       </p>
+                       <textarea
+                         value={editedOcrText ?? doc.textContent}
+                         onChange={(e) => setEditedOcrText(e.target.value)}
+                         className={`w-full min-h-[18rem] rounded-2xl p-4 text-sm md:text-base leading-relaxed font-mono outline-none border resize-y ${
+                           isDarkMode ? 'bg-slate-950 border-slate-700 text-slate-200' : 'bg-white border-slate-200 text-slate-800'
+                         }`}
+                       />
+                       <div className="flex items-center justify-between gap-2 flex-wrap">
+                         <p className="text-[8px] text-slate-500">
+                           Remove boilerplate / noise here, then re-run local analysis for cleaner entities and signals.
+                         </p>
+                         <button
+                           type="button"
+                           disabled={savingOcrEdits}
+                           onClick={async () => {
+                             if (!editedOcrText || editedOcrText === doc.textContent) return;
+                             setSavingOcrEdits(true);
+                             try {
+                               const updated: DocumentData = { ...doc, textContent: editedOcrText };
+                               onUpdateDoc(updated);
+                               if (onDeepScan) {
+                                 await onDeepScan(updated);
+                               }
+                               setEditingOcrText(false);
+                             } finally {
+                               setSavingOcrEdits(false);
+                             }
+                           }}
+                           className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-[9px] font-black uppercase tracking-widest disabled:opacity-60"
+                         >
+                           {savingOcrEdits ? 'Saving…' : 'Save & Re-run Process'}
+                         </button>
                        </div>
                      </div>
                    ) : (

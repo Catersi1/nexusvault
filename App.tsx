@@ -76,6 +76,16 @@ function normalizeEntityName(name: string): string {
   return name.trim().toLowerCase();
 }
 
+function recoverStaleProcessingDoc(doc: DocumentData): DocumentData {
+  if (doc.status !== 'processing') return doc;
+  const hasRecoveredContent = Boolean(doc.textContent?.trim()) || (doc.pagePreviews?.length ?? 0) > 0 || doc.hasAiAnalysis;
+  return {
+    ...doc,
+    status: hasRecoveredContent ? 'complete' : 'pending',
+    ocrProgress: hasRecoveredContent ? 100 : 0,
+  };
+}
+
 function applyEntityRegistryToSignals(
   signals: ManualSignal[],
   registry: EntityRegistry | null | undefined
@@ -239,6 +249,12 @@ const App: React.FC = () => {
       // Auto-remove zero-size and duplicate documents from vault in background (no UI)
       let docsToUse = cachedDocs || [];
       if (docsToUse.length > 0) {
+        let recoveredAnyProcessing = false;
+        docsToUse = docsToUse.map((doc) => {
+          const recovered = recoverStaleProcessingDoc(doc);
+          if (recovered !== doc) recoveredAnyProcessing = true;
+          return recovered;
+        });
         const zeroSizeIds = docsToUse.filter((d) => parseFloat(d.size) === 0).map((d) => d.id);
         if (zeroSizeIds.length > 0) {
           await VaultService.deleteDocuments(zeroSizeIds);
@@ -266,6 +282,9 @@ const App: React.FC = () => {
         if (duplicateIds.length > 0) {
           await VaultService.deleteDocuments(duplicateIds);
           docsToUse = docsToUse.filter((d) => !duplicateIds.includes(d.id));
+        }
+        if (recoveredAnyProcessing) {
+          await VaultService.saveDocumentsBatch(docsToUse);
         }
         localStorage.setItem('nexus_vault_mirror_doc_count', docsToUse.length.toString());
       }
@@ -1256,7 +1275,19 @@ const App: React.FC = () => {
               onScrollChange={setLibraryScrollTop}
             />
           )}
-          {activeTab === ProjectTab.READER && <ReaderView doc={selectedDoc ? (documents.find(d => d.id === selectedDoc.id) ?? selectedDoc) : null} onBack={() => setActiveTab(ProjectTab.LIBRARY)} onUpdateDoc={handleUpdateDoc} onRunOcr={runOcr} isDarkMode={isDarkMode} setWikis={setWikis} wikis={wikis} maxTranslationChunkSize={maxTranslationChunkSize} />}
+          {activeTab === ProjectTab.READER && (
+            <ReaderView
+              doc={selectedDoc ? (documents.find(d => d.id === selectedDoc.id) ?? selectedDoc) : null}
+              onBack={() => setActiveTab(ProjectTab.LIBRARY)}
+              onUpdateDoc={handleUpdateDoc}
+              onRunOcr={runOcr}
+              onDeepScan={handleDeepScan}
+              isDarkMode={isDarkMode}
+              setWikis={setWikis}
+              wikis={wikis}
+              maxTranslationChunkSize={maxTranslationChunkSize}
+            />
+          )}
           {activeTab === ProjectTab.ANALYSIS && (
             <AnalysisDashboard
               doc={selectedDoc}

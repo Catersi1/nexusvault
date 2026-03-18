@@ -113,13 +113,13 @@ export type PriorConvictions = 'Yes' | 'No' | 'Unknown';
 
 export interface ManualSignal {
   id: string;
-  category: 'Person' | 'Entity' | 'Location' | 'Publisher' | 'Author' | 'Event';
+  category: 'Person' | 'Entity' | 'Location' | 'Publisher' | 'Author' | 'Document' | 'Official Record' | 'Topic' | 'Event';
   value: string;
   bias: string;
   politicalBias?: PoliticalLean;
   trustScore?: number; // 0-100
   priorConvictions?: PriorConvictions; // Prior legal convictions (person/entity)
-  forensicRole?: string; // Label for the person/entity
+  forensicRole?: string; // Freeform description / label for the signal
   connections?: ForensicRelationship[];
   linkedBitIds?: string[]; // IDs of linked InformationBits
 }

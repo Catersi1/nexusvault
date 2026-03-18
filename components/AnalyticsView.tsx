@@ -24,7 +24,7 @@ const nameToColor = (name: string, index: number): string => {
 const AnalyticsView: React.FC<Props> = ({ documents, wikis, isDarkMode, onUpdateDoc }) => {
   const [cleanupPreview, setCleanupPreview] = useState<{ doc: DocumentData; toRemove: ManualSignal[] }[] | null>(null);
 
-  const PIE_CATEGORIES: ManualSignal['category'][] = ['Person', 'Entity', 'Author', 'Publisher'];
+  const PIE_CATEGORIES: ManualSignal['category'][] = ['Person', 'Entity', 'Author', 'Publisher', 'Document', 'Official Record', 'Topic'];
 
   const openCleanupPreview = () => {
     const list: { doc: DocumentData; toRemove: ManualSignal[] }[] = [];
@@ -180,8 +180,8 @@ const AnalyticsView: React.FC<Props> = ({ documents, wikis, isDarkMode, onUpdate
               const data = pieDataByCategory[category];
               const total = data.reduce((s, d) => s + d.count, 0);
               const hasData = data.length > 0;
-              const categoryLabel = category === 'Person' ? 'People' : category === 'Entity' ? 'Entities' : category === 'Author' ? 'Authors' : 'Publishers';
-              const CategoryIcon = category === 'Person' ? User : category === 'Entity' ? Building : category === 'Author' ? BookOpen : Globe;
+              const categoryLabel = category === 'Person' ? 'People' : category === 'Entity' ? 'Entities' : category === 'Author' ? 'Authors' : category === 'Document' ? 'Documents' : category === 'Official Record' ? 'Official Records' : category === 'Topic' ? 'Topics' : 'Publishers';
+              const CategoryIcon = category === 'Person' ? User : category === 'Entity' ? Building : category === 'Author' ? BookOpen : category === 'Document' ? FileSearch : category === 'Official Record' ? FileText : category === 'Topic' ? Hash : Globe;
               return (
                 <div key={category} className={`p-6 rounded-[2.5rem] border ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-slate-50 border-slate-100 shadow-inner'}`}>
                   <div className="flex items-center gap-2 mb-4">

@@ -24,7 +24,7 @@ const PRIORITIES: InvestigationPriority[] = ['Routine', 'Low', 'Medium', 'High',
 const SLANTS: VerdictSlant[] = ['Innocent', 'Neutral', 'Guilty'];
 const LEANS: PoliticalLean[] = ['Left', 'Center', 'Right', 'None'];
 
-const CATEGORIES: ManualSignal['category'][] = ['Person', 'Entity', 'Location', 'Publisher', 'Author'];
+const CATEGORIES: ManualSignal['category'][] = ['Person', 'Entity', 'Location', 'Publisher', 'Author', 'Document', 'Official Record', 'Topic'];
 
 function computeSentiment(text: string | undefined | null): { score: number; label: 'Negative' | 'Neutral' | 'Positive'; explanation: string } {
   const raw = (text || '').toLowerCase();
@@ -389,7 +389,7 @@ const AnalysisDashboard: React.FC<Props> = ({ doc, onUpdateDoc, onDeepScan, isDa
               {[...(doc.manualSignals || [])].sort((a, b) => (a.value || '').localeCompare(b.value || '', undefined, { sensitivity: 'base' })).map(sig => {
                 const isEditing = editingSignalId === sig.id;
                 return (
-                <div key={sig.id} className={`flex items-center justify-between gap-4 p-4 rounded-xl border ${isDarkMode ? 'border-slate-800 bg-slate-800/30' : 'border-slate-200 bg-slate-50/50'}`}>
+                <div key={sig.id} className={`p-4 rounded-xl border space-y-3 ${isDarkMode ? 'border-slate-800 bg-slate-800/30' : 'border-slate-200 bg-slate-50/50'}`}>
                   {isEditing ? (
                     <div className="flex-1 min-w-0 flex flex-wrap items-center gap-2">
                       <input
@@ -410,28 +410,60 @@ const AnalysisDashboard: React.FC<Props> = ({ doc, onUpdateDoc, onDeepScan, isDa
                     </div>
                   ) : (
                     <>
-                      <button
-                        type="button"
-                        onClick={() => { setEditingSignalId(sig.id); setEditDraft({ value: sig.value, category: sig.category }); }}
-                        className="flex-1 min-w-0 text-left rounded-lg p-2 -m-2 hover:bg-indigo-500/10 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
-                        title="Click to edit name or type"
-                      >
-                        <span className="text-sm font-bold truncate block">{sig.value}</span>
-                        <span className="text-[9px] font-black text-slate-500 uppercase">{sig.category}</span>
-                      </button>
-                      <div className="flex items-center gap-3 flex-shrink-0">
-                        <select value={sig.priorConvictions ?? 'Unknown'} onChange={e => updateSignal(sig.id, { priorConvictions: e.target.value as PriorConvictions })} className={`text-[10px] font-black rounded-lg border py-2 pr-8 pl-3 min-h-[2.5rem] ${isDarkMode ? 'bg-slate-800 border-slate-600' : 'bg-slate-100 border-slate-200'}`} title="Prior convictions">
-                          <option value="Unknown">Unknown</option>
-                          <option value="Yes">Yes</option>
-                          <option value="No">No</option>
-                        </select>
-                        <select value={sig.bias} onChange={e => updateSignal(sig.id, { bias: e.target.value })} className={`text-[10px] font-black rounded-lg border py-2 pr-8 pl-3 min-h-[2.5rem] ${isDarkMode ? 'bg-slate-800 border-slate-600' : 'bg-slate-100 border-slate-200'}`} title="Stance">
-                          {STANCES.map(s => <option key={s} value={s}>{s}</option>)}
-                        </select>
-                        <select value={sig.politicalBias ?? 'None'} onChange={e => updateSignal(sig.id, { politicalBias: e.target.value as PoliticalLean })} className={`text-[10px] font-black rounded-lg border py-2 pr-8 pl-3 min-h-[2.5rem] ${isDarkMode ? 'bg-slate-800 border-slate-600' : 'bg-slate-100 border-slate-200'}`} title="Political leaning">
-                          {LEANS.map(l => <option key={l} value={l}>{l}</option>)}
-                        </select>
-                        <button onClick={() => updateField('manualSignals', doc.manualSignals.filter(s => s.id !== sig.id))} className="p-2.5 text-slate-400 hover:text-rose-500 rounded-lg hover:bg-rose-500/10" title="Remove subject"><Trash2 size={16} /></button>
+                      <div className="flex items-start justify-between gap-3">
+                        <button
+                          type="button"
+                          onClick={() => { setEditingSignalId(sig.id); setEditDraft({ value: sig.value, category: sig.category }); }}
+                          className="flex-1 min-w-0 text-left rounded-lg p-2 -m-2 hover:bg-indigo-500/10 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                          title="Click to edit name or type"
+                        >
+                          <span className="text-sm font-bold truncate block">{sig.value}</span>
+                          <span className="text-[9px] font-black text-slate-500 uppercase">{sig.category}</span>
+                        </button>
+                        <button onClick={() => updateField('manualSignals', doc.manualSignals.filter(s => s.id !== sig.id))} className="p-2.5 text-slate-400 hover:text-rose-500 rounded-lg hover:bg-rose-500/10 flex-shrink-0" title={`Remove ${sig.value}`}><Trash2 size={16} /></button>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <label className="space-y-1">
+                          <span className="text-[9px] font-black uppercase tracking-widest text-slate-500">
+                            Prior convictions for {sig.value}
+                          </span>
+                          <select
+                            value={sig.priorConvictions ?? 'Unknown'}
+                            onChange={e => updateSignal(sig.id, { priorConvictions: e.target.value as PriorConvictions })}
+                            className={`w-full text-[10px] font-black rounded-lg border py-2 pr-8 pl-3 min-h-[2.5rem] ${isDarkMode ? 'bg-slate-800 border-slate-600' : 'bg-slate-100 border-slate-200'}`}
+                            title={`Prior convictions for ${sig.value}`}
+                          >
+                            <option value="Unknown">Unknown</option>
+                            <option value="Yes">Yes</option>
+                            <option value="No">No</option>
+                          </select>
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[9px] font-black uppercase tracking-widest text-slate-500">
+                            Stance for {sig.value}
+                          </span>
+                          <select
+                            value={sig.bias}
+                            onChange={e => updateSignal(sig.id, { bias: e.target.value })}
+                            className={`w-full text-[10px] font-black rounded-lg border py-2 pr-8 pl-3 min-h-[2.5rem] ${isDarkMode ? 'bg-slate-800 border-slate-600' : 'bg-slate-100 border-slate-200'}`}
+                            title={`Stance for ${sig.value}`}
+                          >
+                            {STANCES.map(s => <option key={s} value={s}>{s}</option>)}
+                          </select>
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[9px] font-black uppercase tracking-widest text-slate-500">
+                            Political leaning for {sig.value}
+                          </span>
+                          <select
+                            value={sig.politicalBias ?? 'None'}
+                            onChange={e => updateSignal(sig.id, { politicalBias: e.target.value as PoliticalLean })}
+                            className={`w-full text-[10px] font-black rounded-lg border py-2 pr-8 pl-3 min-h-[2.5rem] ${isDarkMode ? 'bg-slate-800 border-slate-600' : 'bg-slate-100 border-slate-200'}`}
+                            title={`Political leaning for ${sig.value}`}
+                          >
+                            {LEANS.map(l => <option key={l} value={l}>{l}</option>)}
+                          </select>
+                        </label>
                       </div>
                     </>
                   )}
