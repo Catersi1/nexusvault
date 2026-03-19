@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { 
   BarChart3, ShieldAlert, User, Users, Globe, Building, BookOpen, Fingerprint, 
-  Calendar, Hash, Activity, Zap, TrendingUp, Search, UserPlus, FileSearch, ShieldCheck, Trash2 
+  Calendar, Hash, Activity, Zap, TrendingUp, Search, UserPlus, FileSearch, FileText, ShieldCheck, Trash2 
 } from 'lucide-react';
 import { DocumentData, ManualSignal, ForensicWiki } from '../types';
 import { GeminiService } from '../services/geminiService';

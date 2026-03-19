@@ -134,7 +134,7 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
   const [newBit, setNewBit] = useState({ text: '', type: 'Insight' as InfoBitType });
   const [editingSignalId, setEditingSignalId] = useState<string | null>(null);
   const [editSignalDraft, setEditSignalDraft] = useState<{ value: string; category: ManualSignal['category']; forensicRole: string }>({ value: '', category: 'Person', forensicRole: '' });
-  const [docZoom, setDocZoom] = useState(100); // 75–200
+  const [docZoom, setDocZoom] = useState(100); // 75–300
   const [offlineLlmLoading, setOfflineLlmLoading] = useState(false);
   const [offlineLlmProgress, setOfflineLlmProgress] = useState<InitProgressReport | null>(null);
   const [offlineLlmResult, setOfflineLlmResult] = useState<ExtractedStructuredData | null>(null);
@@ -142,17 +142,38 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
   const [cleanupFeedback, setCleanupFeedback] = useState<string | null>(null);
   const [nonEntityPreview, setNonEntityPreview] = useState<ManualSignal[] | null>(null);
   const [pinningGlobal, setPinningGlobal] = useState<string | null>(null);
-  const [pinnedGlobalIds, setPinnedGlobalIds] = useState<string[]>([]);
+  const [entityRegistry, setEntityRegistry] = useState<EntityRegistry>({});
   const [editingOcrText, setEditingOcrText] = useState(false);
   const [editedOcrText, setEditedOcrText] = useState<string | null>(null);
   const [savingOcrEdits, setSavingOcrEdits] = useState(false);
+  const [isDraggingPdf, setIsDraggingPdf] = useState(false);
+  const pdfDragRef = useRef<{ active: boolean; startX: number; startY: number; scrollLeft: number; scrollTop: number }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    scrollLeft: 0,
+    scrollTop: 0,
+  });
 
   useEffect(() => { setEditingSignalId(null); }, [doc?.id]);
   useEffect(() => {
     isWebGPUAvailable().then(setWebGpuAvailable);
   }, []);
+  useEffect(() => {
+    let cancelled = false;
+    VaultService.getEntityRegistry()
+      .then((registry) => {
+        if (!cancelled) setEntityRegistry(registry ?? {});
+      })
+      .catch(() => {
+        if (!cancelled) setEntityRegistry({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [doc?.id]);
 
-  const zoomIn = () => setDocZoom(z => Math.min(200, z + 25));
+  const zoomIn = () => setDocZoom(z => Math.min(300, z + 25));
   const zoomOut = () => setDocZoom(z => Math.max(75, z - 25));
   const zoomReset = () => setDocZoom(100);
 
@@ -170,6 +191,33 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
     const el = document.getElementById(elId);
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     setShowSidebar(false);
+  };
+
+  const startPdfDrag = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (viewMode !== 'source' || e.button !== 0 || !scrollContainerRef.current) return;
+    pdfDragRef.current = {
+      active: true,
+      startX: e.clientX,
+      startY: e.clientY,
+      scrollLeft: scrollContainerRef.current.scrollLeft,
+      scrollTop: scrollContainerRef.current.scrollTop,
+    };
+    setIsDraggingPdf(true);
+  };
+
+  const movePdfDrag = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!pdfDragRef.current.active || !scrollContainerRef.current) return;
+    e.preventDefault();
+    const dx = e.clientX - pdfDragRef.current.startX;
+    const dy = e.clientY - pdfDragRef.current.startY;
+    scrollContainerRef.current.scrollLeft = pdfDragRef.current.scrollLeft - dx;
+    scrollContainerRef.current.scrollTop = pdfDragRef.current.scrollTop - dy;
+  };
+
+  const endPdfDrag = () => {
+    if (!pdfDragRef.current.active) return;
+    pdfDragRef.current.active = false;
+    setIsDraggingPdf(false);
   };
 
   const handleAddSignal = () => {
@@ -287,12 +335,24 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
     }
   };
 
+  const getPinnedRegistryEntry = (value: string) => {
+    const key = value.trim().toLowerCase();
+    return key ? entityRegistry[key] : undefined;
+  };
+
+  const isPinnedGlobally = (value: string) => Boolean(getPinnedRegistryEntry(value));
+
   const handlePinToRegistry = async (entry: { id: string; value: string; category: ManualSignal['category'] }) => {
     if (!entry.value?.trim()) return;
     try {
       setPinningGlobal(entry.id);
-      const current = await VaultService.getEntityRegistry();
+      const current = entityRegistry;
       const key = entry.value.trim().toLowerCase();
+      if (current[key]) {
+        setCleanupFeedback(`"${entry.value}" is already pinned globally as ${current[key].category}`);
+        setTimeout(() => setCleanupFeedback(null), 3000);
+        return;
+      }
       const next: EntityRegistry = {
         ...current,
         [key]: {
@@ -302,7 +362,7 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
         },
       };
       await VaultService.saveEntityRegistry(next);
-      setPinnedGlobalIds(prev => (prev.includes(entry.id) ? prev : [...prev, entry.id]));
+      setEntityRegistry(next);
       setCleanupFeedback(`Pinned "${entry.value}" as global ${entry.category}`);
       setTimeout(() => setCleanupFeedback(null), 3000);
     } catch (e) {
@@ -606,24 +666,84 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
                    <p className="text-[8px] font-black text-slate-500 uppercase">Document source fields</p>
                    <div className="space-y-2">
                      <div>
-                       <label className="text-[7px] font-black text-slate-500 uppercase block mb-1">Publisher</label>
+                       <label className="text-[7px] font-black text-slate-500 uppercase block mb-1">Document title</label>
                        <input
                          type="text"
-                         value={doc.publisher ?? ''}
-                         onChange={(e) => onUpdateDoc({ ...doc, publisher: e.target.value })}
-                         placeholder="Organization / outlet…"
+                         value={doc.title ?? ''}
+                         onChange={(e) => onUpdateDoc({ ...doc, title: e.target.value })}
+                         placeholder="Detected or assigned document title…"
                          className={`w-full p-2 rounded-xl text-[10px] font-medium border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200 shadow-inner'}`}
                        />
                      </div>
                      <div>
+                       <label className="text-[7px] font-black text-slate-500 uppercase block mb-1">Document political lean</label>
+                       <select
+                         value={doc.docBias ?? 'None'}
+                         onChange={(e) => onUpdateDoc({ ...doc, docBias: e.target.value as PoliticalLean })}
+                         className={`w-full p-2 rounded-xl text-[8px] font-black uppercase border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
+                       >
+                         {(['None', 'Left', 'Center', 'Right'] as const).map((lean) => <option key={lean} value={lean}>{lean}</option>)}
+                       </select>
+                     </div>
+                     <div>
+                       <label className="text-[7px] font-black text-slate-500 uppercase block mb-1">Publisher</label>
+                       <div className="flex gap-2">
+                         <input
+                           type="text"
+                           value={doc.publisher ?? ''}
+                           onChange={(e) => onUpdateDoc({ ...doc, publisher: e.target.value, publisherAutoDetected: false })}
+                           disabled={Boolean(doc.publisherAutoDetected)}
+                           placeholder="Organization / outlet…"
+                           className={`flex-1 min-w-0 p-2 rounded-xl text-[10px] font-medium border outline-none ${
+                             doc.publisherAutoDetected
+                               ? isDarkMode
+                                 ? 'bg-amber-500/15 border-amber-500/40 text-amber-200 cursor-not-allowed'
+                                 : 'bg-amber-100 border-amber-300 text-amber-900 cursor-not-allowed'
+                               : isDarkMode
+                                 ? 'bg-slate-950 border-slate-800'
+                                 : 'bg-white border-slate-200 shadow-inner'
+                           }`}
+                           title={doc.publisherAutoDetected ? 'Publisher auto-detected during processing and locked from editing' : undefined}
+                         />
+                         <select
+                           value={doc.publisherPoliticalLean ?? 'None'}
+                           onChange={(e) => onUpdateDoc({ ...doc, publisherPoliticalLean: e.target.value as PoliticalLean })}
+                           className={`w-24 p-2 rounded-xl text-[8px] font-black uppercase border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
+                           title="Publisher political lean"
+                         >
+                           {(['None', 'Left', 'Center', 'Right'] as const).map((lean) => <option key={lean} value={lean}>{lean}</option>)}
+                         </select>
+                       </div>
+                     </div>
+                     <div>
                        <label className="text-[7px] font-black text-slate-500 uppercase block mb-1">Author</label>
-                       <input
-                         type="text"
-                         value={doc.author ?? ''}
-                         onChange={(e) => onUpdateDoc({ ...doc, author: e.target.value })}
-                         placeholder="Person or author name…"
-                         className={`w-full p-2 rounded-xl text-[10px] font-medium border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200 shadow-inner'}`}
-                       />
+                       <div className="flex gap-2">
+                         <input
+                           type="text"
+                           value={doc.author ?? ''}
+                           onChange={(e) => onUpdateDoc({ ...doc, author: e.target.value, authorAutoDetected: false })}
+                           disabled={Boolean(doc.authorAutoDetected)}
+                           placeholder="Person or author name…"
+                           className={`flex-1 min-w-0 p-2 rounded-xl text-[10px] font-medium border outline-none ${
+                             doc.authorAutoDetected
+                               ? isDarkMode
+                                 ? 'bg-amber-500/15 border-amber-500/40 text-amber-200 cursor-not-allowed'
+                                 : 'bg-amber-100 border-amber-300 text-amber-900 cursor-not-allowed'
+                               : isDarkMode
+                                 ? 'bg-slate-950 border-slate-800'
+                                 : 'bg-white border-slate-200 shadow-inner'
+                           }`}
+                           title={doc.authorAutoDetected ? 'Author auto-detected during processing and locked from editing' : undefined}
+                         />
+                         <select
+                           value={doc.authorPoliticalLean ?? 'None'}
+                           onChange={(e) => onUpdateDoc({ ...doc, authorPoliticalLean: e.target.value as PoliticalLean })}
+                           className={`w-24 p-2 rounded-xl text-[8px] font-black uppercase border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
+                           title="Author political lean"
+                         >
+                           {(['None', 'Left', 'Center', 'Right'] as const).map((lean) => <option key={lean} value={lean}>{lean}</option>)}
+                         </select>
+                       </div>
                      </div>
                    </div>
                  </div>
@@ -662,7 +782,16 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
                     {cleanupFeedback && (
                       <p className="text-[9px] font-bold text-emerald-600 dark:text-emerald-400 py-1">{cleanupFeedback}</p>
                     )}
-                    {[...(doc.manualSignals ?? [])].sort((a, b) => (a.value || '').localeCompare(b.value || '', undefined, { sensitivity: 'base' })).map(sig => {
+                    {[...(doc.manualSignals ?? [])]
+                      .sort((a, b) => {
+                        const aPinned = isPinnedGlobally(a.value);
+                        const bPinned = isPinnedGlobally(b.value);
+                        if (aPinned !== bPinned) return aPinned ? 1 : -1;
+                        return (a.value || '').localeCompare(b.value || '', undefined, { sensitivity: 'base' });
+                      })
+                      .map(sig => {
+                      const pinnedEntry = getPinnedRegistryEntry(sig.value);
+                      const isPinned = Boolean(pinnedEntry);
                       const hasLean = sig.politicalBias !== undefined;
                       const hasTrust = sig.trustScore !== undefined;
                       const isComplete = hasLean && hasTrust;
@@ -760,12 +889,18 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
                           <button
                             type="button"
                             onClick={() => handlePinToRegistry({ id: sig.id, value: sig.value, category: sig.category })}
-                            disabled={pinningGlobal === sig.id || pinnedGlobalIds.includes(sig.id)}
-                            className="px-2 py-1 rounded-lg text-[7px] font-black uppercase border border-indigo-500/50 text-indigo-500 hover:bg-indigo-500/10 disabled:opacity-50"
-                            title="Pin this subject as a global default type for future documents"
+                            disabled={pinningGlobal === sig.id || isPinned}
+                            className={`px-2 py-1 rounded-lg text-[7px] font-black uppercase border disabled:opacity-100 ${
+                              isPinned
+                                ? 'border-amber-500/60 bg-amber-500/15 text-amber-600 dark:text-amber-300 cursor-not-allowed'
+                                : 'border-indigo-500/50 text-indigo-500 hover:bg-indigo-500/10'
+                            }`}
+                            title={isPinned
+                              ? `Already pinned globally as ${pinnedEntry?.category}`
+                              : 'Pin this subject as a global default type for future documents'}
                           >
-                            {pinnedGlobalIds.includes(sig.id)
-                              ? 'Pinned'
+                            {isPinned
+                              ? 'Pinned global'
                               : pinningGlobal === sig.id
                               ? 'Saving…'
                               : 'Pin global'}
@@ -856,7 +991,8 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
                   ) : (
                     readerLocationsCombined.map((loc, i) => {
                       const rowId = `${loc.source}-${loc.name}-${i}`;
-                      const isPinned = pinnedGlobalIds.includes(rowId);
+                      const pinnedEntry = getPinnedRegistryEntry(loc.name);
+                      const isPinned = Boolean(pinnedEntry);
                       const isSaving = pinningGlobal === rowId;
                       return (
                         <div key={rowId} className={`p-2.5 rounded-lg border flex items-center justify-between gap-2 ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-white border-slate-100 shadow-sm'}`}>
@@ -876,10 +1012,16 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
                               type="button"
                               onClick={() => handlePinToRegistry({ id: rowId, value: loc.name, category: 'Location' })}
                               disabled={isSaving || isPinned}
-                              className="px-2 py-1 rounded-lg text-[7px] font-black uppercase border border-indigo-500/50 text-indigo-500 hover:bg-indigo-500/10 disabled:opacity-50"
-                              title="Pin this location name as a global Location for future documents"
+                              className={`px-2 py-1 rounded-lg text-[7px] font-black uppercase border disabled:opacity-100 ${
+                                isPinned
+                                  ? 'border-amber-500/60 bg-amber-500/15 text-amber-600 dark:text-amber-300 cursor-not-allowed'
+                                  : 'border-indigo-500/50 text-indigo-500 hover:bg-indigo-500/10'
+                              }`}
+                              title={isPinned
+                                ? `Already pinned globally as ${pinnedEntry?.category}`
+                                : 'Pin this location name as a global Location for future documents'}
                             >
-                              {isPinned ? 'Pinned' : isSaving ? 'Saving…' : 'Pin global'}
+                              {isPinned ? 'Pinned global' : isSaving ? 'Saving…' : 'Pin global'}
                             </button>
                             <button
                               type="button"
@@ -903,14 +1045,32 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
         {/* CONTENT AREA — zoom on scroll container so scroll size and panning work correctly */}
         <div
           ref={scrollContainerRef}
-          className={`flex-1 overflow-y-auto overflow-x-auto scrollbar-hide ${isDarkMode ? 'bg-slate-950' : 'bg-slate-50'}`}
+          onMouseDown={startPdfDrag}
+          onMouseMove={movePdfDrag}
+          onMouseUp={endPdfDrag}
+          onMouseLeave={endPdfDrag}
+          className={`flex-1 overflow-y-auto overflow-x-auto scrollbar-hide ${
+            viewMode === 'source'
+              ? isDraggingPdf
+                ? 'cursor-grabbing select-none'
+                : 'cursor-grab'
+              : ''
+          } ${isDarkMode ? 'bg-slate-950' : 'bg-slate-50'}`}
         >
           <div
-            className="max-w-3xl mx-auto py-6 md:py-12 px-4 md:px-8"
-            style={{
-              transform: `scale(${docZoom / 100})`,
-              transformOrigin: 'top center',
-            } as React.CSSProperties}
+            className={`${viewMode === 'source' ? 'mx-auto py-6 md:py-12 px-4 md:px-8' : 'max-w-3xl mx-auto py-6 md:py-12 px-4 md:px-8'}`}
+            style={
+              viewMode === 'source'
+                ? ({
+                    width: `${docZoom}%`,
+                    maxWidth: 'none',
+                    minWidth: docZoom > 100 ? `${docZoom}%` : undefined,
+                  } as React.CSSProperties)
+                : ({
+                    transform: `scale(${docZoom / 100})`,
+                    transformOrigin: 'top center',
+                  } as React.CSSProperties)
+            }
           >
             {offlineLlmLoading && offlineLlmProgress && (
               <div className={`mb-6 p-4 rounded-2xl border ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
@@ -1026,7 +1186,7 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
                  ) : (
                    doc.pagePreviews.map((p, i) => (
                      <div key={i} id={`page-image-${i+1}`} className="w-full rounded-2xl border-2 shadow-xl overflow-hidden dark:border-slate-800">
-                       <img src={p} className="w-full h-auto" />
+                       <img src={p} className="w-full h-auto" draggable={false} />
                        <div className="bg-slate-900 text-white text-[10px] font-black p-2 text-center uppercase tracking-[0.2em]">Source Capture • Page {i+1}</div>
                      </div>
                    ))

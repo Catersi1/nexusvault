@@ -47,14 +47,14 @@ export class GeminiService {
         }
         
         if (i <= 15) { // Limit previews to save memory
-          const viewport = page.getViewport({ scale: 0.8 });
+          const viewport = page.getViewport({ scale: 1.25 });
           const canvas = document.createElement('canvas');
           const context = canvas.getContext('2d');
           if (context) {
             canvas.height = viewport.height;
             canvas.width = viewport.width;
             await page.render({ canvasContext: context, viewport: viewport }).promise;
-            previews.push(canvas.toDataURL('image/jpeg', 0.5));
+            previews.push(canvas.toDataURL('image/jpeg', 0.82));
           }
         }
         page.cleanup();

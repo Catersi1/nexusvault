@@ -155,6 +155,10 @@ export interface DocumentData {
   manualFacts: string[];
   publisher?: string;
   author?: string;
+  publisherAutoDetected?: boolean;
+  authorAutoDetected?: boolean;
+  publisherPoliticalLean?: PoliticalLean;
+  authorPoliticalLean?: PoliticalLean;
   importanceScore?: number;
   investigationPriority?: InvestigationPriority;
   verdictSlant?: VerdictSlant;

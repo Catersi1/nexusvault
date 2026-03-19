@@ -462,9 +462,12 @@ const App: React.FC = () => {
         }
       });
       const localMeta = GeminiService.performLocalHeuristicAnalysis(text);
+      const extractedAuthorPublisher = GeminiService.extractAuthorAndPublisher(text);
       const registry = await VaultService.getEntityRegistry();
       const merged = mergeEntitiesIntoManualSignals(doc.manualSignals || [], localMeta.entities || []);
       const manualSignals = applyEntityRegistryToSignals(merged, registry);
+      const detectedAuthor = extractedAuthorPublisher.author?.trim() || undefined;
+      const detectedPublisher = extractedAuthorPublisher.publisher?.trim() || undefined;
       const updated: DocumentData = {
         ...doc,
         status: 'complete',
@@ -473,7 +476,11 @@ const App: React.FC = () => {
         ...localMeta,
         entities: normalizeDocEntities(localMeta.entities),
         manualSignals,
-        timeline: doc.timeline ?? []
+        timeline: doc.timeline ?? [],
+        author: detectedAuthor ?? doc.author,
+        publisher: detectedPublisher ?? doc.publisher,
+        authorAutoDetected: detectedAuthor ? true : doc.authorAutoDetected,
+        publisherAutoDetected: detectedPublisher ? true : doc.publisherAutoDetected,
       };
       await handleUpdateDoc(updated);
       fileCacheRef.current.delete(docId);
@@ -611,6 +618,8 @@ const App: React.FC = () => {
       const registry = await VaultService.getEntityRegistry();
       const merged = mergeEntitiesIntoManualSignals(latestDoc.manualSignals || [], combinedEntities);
       const manualSignals = applyEntityRegistryToSignals(merged, registry);
+      const detectedAuthor = typeof analysis.author === 'string' && analysis.author.trim() ? analysis.author.trim() : undefined;
+      const detectedPublisher = typeof analysis.publisher === 'string' && analysis.publisher.trim() ? analysis.publisher.trim() : undefined;
       const updated: DocumentData = {
         ...latestDoc,
         status: 'complete',
@@ -625,8 +634,10 @@ const App: React.FC = () => {
         timeline,
         hotWords: analysis.hotWords || [],
         manualSignals,
-        author: (typeof analysis.author === 'string' && analysis.author.trim()) ? analysis.author.trim() : latestDoc.author,
-        publisher: (typeof analysis.publisher === 'string' && analysis.publisher.trim()) ? analysis.publisher.trim() : latestDoc.publisher
+        author: detectedAuthor ?? latestDoc.author,
+        publisher: detectedPublisher ?? latestDoc.publisher,
+        authorAutoDetected: detectedAuthor ? true : latestDoc.authorAutoDetected,
+        publisherAutoDetected: detectedPublisher ? true : latestDoc.publisherAutoDetected,
       };
       await handleUpdateDoc(updated);
       if (autoGraphEnabled) {
@@ -836,6 +847,8 @@ const App: React.FC = () => {
       const registry = await VaultService.getEntityRegistry();
       const merged = mergeEntitiesIntoManualSignals(doc.manualSignals || [], analysis.entities || []);
       const manualSignals = applyEntityRegistryToSignals(merged, registry);
+      const detectedAuthor = typeof analysis.author === 'string' && analysis.author.trim() ? analysis.author.trim() : undefined;
+      const detectedPublisher = typeof analysis.publisher === 'string' && analysis.publisher.trim() ? analysis.publisher.trim() : undefined;
       const updated: DocumentData = {
         ...doc,
         status: 'complete',
@@ -849,8 +862,10 @@ const App: React.FC = () => {
         timeline,
         hotWords: analysis.hotWords || [],
         manualSignals,
-        author: (typeof analysis.author === 'string' && analysis.author.trim()) ? analysis.author.trim() : doc.author,
-        publisher: (typeof analysis.publisher === 'string' && analysis.publisher.trim()) ? analysis.publisher.trim() : doc.publisher
+        author: detectedAuthor ?? doc.author,
+        publisher: detectedPublisher ?? doc.publisher,
+        authorAutoDetected: detectedAuthor ? true : doc.authorAutoDetected,
+        publisherAutoDetected: detectedPublisher ? true : doc.publisherAutoDetected,
       };
       await handleUpdateDoc(updated);
       if (autoGraphEnabled) {
