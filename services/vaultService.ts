@@ -1,5 +1,6 @@
 
 import { DocumentData, CaseLogic, CanvasNode, CanvasLink, BountyQuestion, ForensicWiki, RagChunk, RagVectorChunk, EntityRegistry } from "../types";
+import { dedupeEntityRegistry } from "../utils/entityRegistryUtils";
 
 const DB_NAME = "DocuMind_Forensic_Vault_v2";
 const DB_VERSION = 4;
@@ -195,7 +196,7 @@ export class VaultService {
     const wikis = await this.getProjectState("wikis");
     const bounties = await this.getProjectState("bounties");
     const ragChunks = await this.getProjectState<RagChunk[]>("ragChunks");
-    const entityRegistry = await this.getProjectState<EntityRegistry>("entityRegistry");
+    const entityRegistry = await this.getEntityRegistry();
     return JSON.stringify({ documents: docs, caseLogic, canvas, graph, settings, wikis, bounties, ragChunks, entityRegistry });
   }
 
@@ -217,12 +218,20 @@ export class VaultService {
     if (bundle.wikis) stateStore.put(bundle.wikis, "wikis");
     if (bundle.bounties) stateStore.put(bundle.bounties, "bounties");
     if (bundle.ragChunks) stateStore.put(bundle.ragChunks, "ragChunks");
-    if (bundle.entityRegistry) stateStore.put(bundle.entityRegistry, "entityRegistry");
+    if (bundle.entityRegistry) {
+      const { registry: cleanedRegistry } = dedupeEntityRegistry(bundle.entityRegistry as EntityRegistry);
+      stateStore.put(cleanedRegistry, "entityRegistry");
+    }
 
     return new Promise((res) => {
       tx.oncomplete = () => {
         // Hydrate mirror immediately on import
         localStorage.setItem(`${MIRROR_PREFIX}doc_count`, (bundle.documents?.length || 0).toString());
+        try {
+          if (typeof window !== 'undefined' && bundle.entityRegistry) {
+            window.dispatchEvent(new CustomEvent('nexus-entity-registry-changed'));
+          }
+        } catch (_) {}
         res();
       };
     });
@@ -266,18 +275,28 @@ export class VaultService {
     }
   }
 
-  /** Global entity registry: normalized name -> entity entry. */
+  /** Global entity registry: normalized name -> entity entry. Auto-dedupes on read and persists if repaired. */
   static async getEntityRegistry(): Promise<EntityRegistry> {
     try {
       const reg = await this.getProjectState<EntityRegistry>("entityRegistry");
-      return reg || {};
+      const { registry, repaired } = dedupeEntityRegistry(reg);
+      if (repaired) {
+        await this.saveProjectState("entityRegistry", registry);
+      }
+      return registry;
     } catch {
       return {};
     }
   }
 
   static async saveEntityRegistry(registry: EntityRegistry): Promise<void> {
-    await this.saveProjectState("entityRegistry", registry);
+    const { registry: cleaned } = dedupeEntityRegistry(registry);
+    await this.saveProjectState("entityRegistry", cleaned);
+    try {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('nexus-entity-registry-changed'));
+      }
+    } catch (_) {}
   }
 
   static clearUnloadBackup(): void {

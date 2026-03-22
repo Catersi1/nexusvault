@@ -18,6 +18,6 @@ if [ ! -d "node_modules" ]; then
 fi
 
 # Optional: open browser after a short delay (macOS)
-( sleep 3 && open "http://localhost:3000" 2>/dev/null ) &
+( sleep 3 && open "http://127.0.0.1:3000" 2>/dev/null ) &
 
 npm run dev

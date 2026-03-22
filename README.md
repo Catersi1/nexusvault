@@ -23,9 +23,18 @@ Forensic document intelligence platform: ingest PDFs, run OCR and local NLP, tag
    chmod +x run-mac.sh
    ./run-mac.sh
    ```
-3. **Open in browser:** [http://localhost:3000](http://localhost:3000)
+3. **Open in browser:** [http://127.0.0.1:3000](http://127.0.0.1:3000) (or [http://localhost:3000](http://localhost:3000))
+
+### Nothing loads / blank page / stuck on “Loading” or “Restoring Neural Link”
+
+- **Use the dev server** — Don’t open `index.html` from Finder (`file://`). Run `npm run dev` and use **http://127.0.0.1:3000**.
+- **Avoid iCloud for the repo** — If the project lives under *iCloud Drive*, copy it to a local folder (e.g. `~/Projects/documind-nexus`), run `npm install` and `npm run dev` there. Sync can break or stall Node, Vite, and IndexedDB.
+- **IndexedDB** — Private/Incognito windows often block or clear storage; use a normal window. If stuck, try another browser or clear site data for `localhost`.
+- **Console errors** — Open DevTools (F12 or Cmd+Option+I) → **Console**. Red errors (failed module, CORS, blocked script) explain most “nothing loaded” cases.
 
 Optional: set `GEMINI_API_KEY` in [.env.local](.env.local) if you want to use **Gemini (cloud)** for AI features.
+
+**Neo4j bridge (Graph library / vault sync):** copy [.env.example](.env.example) to `.env` or `.env.local`, set `NEO4J_PASSWORD`, then run `npm run neo4j-bridge` (Neo4j must be running).
 
 ## Using a local LLM (Ollama)
 

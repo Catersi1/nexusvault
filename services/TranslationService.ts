@@ -1,3 +1,5 @@
+import { configureTransformersEnv, getTransformersPipelineOptions } from './transformersEnvSetup';
+
 /**
  * Offline Tagalog → English translation via @xenova/transformers (NLLB).
  * Used before NER in Deep Scan when "Auto-translate Tagalog docs" is on, and for manual "Translate this doc" in Reader.
@@ -74,15 +76,18 @@ let translatorInstance: TranslationPipeline | null = null;
 async function getTranslator(onProgress?: TranslationProgressCallback): Promise<TranslationPipeline> {
   if (translatorInstance) return translatorInstance;
   onProgress?.('loading', 0);
-  const env = await import('@xenova/transformers').catch(() => null);
-  if (!env?.pipeline) throw new Error('@xenova/transformers not available');
+  const xenova = await import('@xenova/transformers').catch(() => null);
+  if (!xenova?.pipeline) throw new Error('@xenova/transformers not available');
+  configureTransformersEnv(xenova);
   onProgress?.('loading', 50);
-  translatorInstance = await env.pipeline('translation', NLLB_MODEL, {
-    revision: 'main',
-    quantized: true,
-  }) as TranslationPipeline;
+  translatorInstance = await xenova.pipeline('translation', NLLB_MODEL, getTransformersPipelineOptions()) as TranslationPipeline;
   onProgress?.('loading', 100);
   return translatorInstance;
+}
+
+/** Drop cached translator so the next translate uses current Settings / env. */
+export function resetTranslationPipeline(): void {
+  translatorInstance = null;
 }
 
 /**

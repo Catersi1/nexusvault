@@ -1,7 +1,7 @@
 
 export enum ProjectTab {
   LIBRARY = 'Library',
-  KNOWLEDGE_GRAPH = 'Knowledge Graph',
+  KNOWLEDGE_GRAPH = 'Graph library',
   ANALYSIS = 'Analysis',
   READER = 'Reader',
   WEB_RESEARCH = 'Web Research',
@@ -115,6 +115,7 @@ export interface ManualSignal {
   id: string;
   category: 'Person' | 'Entity' | 'Location' | 'Publisher' | 'Author' | 'Document' | 'Official Record' | 'Topic' | 'Event';
   value: string;
+  autoDetected?: boolean;
   bias: string;
   politicalBias?: PoliticalLean;
   trustScore?: number; // 0-100
@@ -126,6 +127,19 @@ export interface ManualSignal {
 
 /** Library relevance/importance tag for a document. */
 export type DocumentRelevanceTag = 'related' | 'somewhat_related' | 'unrelated_but_relevant';
+
+/**
+ * Canonical keys for items the user removed in the Reader. Re-Process / Run AI will not re-add
+ * matching extractions (signals, timeline rows, map pins).
+ */
+export interface ReprocessSuppressions {
+  /** `category|normalizedValue`, same shape as mergeEntitiesIntoManualSignals keys (e.g. Person|jane doe). */
+  signalKeys?: string[];
+  /** normalizeRegistryKey(location name) — blocks the same place in doc.locations. */
+  locationKeys?: string[];
+  /** normalizeRegistryKey(`${date}|${event}`) — blocks the same timeline row text. */
+  timelineKeys?: string[];
+}
 
 export interface DocumentData {
   id: string;
@@ -166,10 +180,20 @@ export interface DocumentData {
   significanceRationale?: string;
   isApproved?: boolean;
   approvedAt?: string;
+  isAnalysisVerified?: boolean;
+  analysisVerifiedAt?: string;
+  /** Reader intel stream (info bits) reviewed by a human. */
+  intelHumanReviewed?: boolean;
+  intelHumanReviewedAt?: string;
+  /** Reader timeline / events reviewed by a human. */
+  eventsHumanReviewed?: boolean;
+  eventsHumanReviewedAt?: string;
   isConflict?: boolean;
   isDuplicate?: boolean;
   /** If true, this doc is marked for Knowledge Graph extraction. */
   includeInKg?: boolean;
+  /** User-deleted signals / events / locations to ignore on future NLP or AI re-runs. */
+  reprocessSuppressions?: ReprocessSuppressions;
 }
 
 export interface CaseLogic {

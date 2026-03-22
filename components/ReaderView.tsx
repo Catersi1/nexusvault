@@ -15,6 +15,13 @@ import {
 } from '../services/llmService';
 import { translateTagalogToEnglish } from '../services/TranslationService';
 import { VaultService } from '../services/vaultService';
+import { normalizeRegistryKey } from '../utils/entityRegistryUtils';
+import {
+  suppressionsAfterRemovingExtractedLocation,
+  suppressionsAfterRemovingSignal,
+  suppressionsAfterRemovingTaggedLocation,
+  suppressionsAfterRemovingTimelineEvent,
+} from '../utils/reprocessSuppressions';
 
 function OfflineLlmResultView({ data, isDarkMode }: { data: ExtractedStructuredData; isDarkMode: boolean }) {
   const { summary, entities, keyFacts, structuredFields, tables, rawInsights, raw } = data;
@@ -103,6 +110,11 @@ interface Props {
   onRunOcr?: (docId: string) => void;
   /** Optional: re-run Deep Scan / NLP on a cleaned document. */
   onDeepScan?: (doc: DocumentData) => Promise<void>;
+  /** Same as Library “Process”: OCR if needed, then NLP → optional Run AI. */
+  onFullPipeline?: (doc: DocumentData) => void;
+  nlpRunningDocId?: string | null;
+  runAiRunningDocId?: string | null;
+  runAiProgress?: number;
   isDarkMode: boolean;
   wikis: ForensicWiki[];
   setWikis: React.Dispatch<React.SetStateAction<ForensicWiki[]>>;
@@ -111,7 +123,28 @@ interface Props {
 
 const SIGNAL_CATEGORIES: ManualSignal['category'][] = ['Person', 'Entity', 'Location', 'Publisher', 'Author', 'Document', 'Official Record', 'Topic'];
 
-const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDeepScan, isDarkMode, wikis, setWikis, maxTranslationChunkSize = 2500 }) => {
+/** Saturated fills + ring/glow so dots stay vivid on amber auto-detect rows and dark UI. */
+const LEAN_MARKER_CLASS: Record<Exclude<PoliticalLean, 'None'>, string> = {
+  Left: 'bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.9)] ring-1 ring-white/90 dark:ring-slate-950/80',
+  Center: 'bg-slate-300 dark:bg-slate-400 shadow-[0_0_5px_rgba(148,163,184,0.85)] ring-1 ring-white/90 dark:ring-slate-950/80',
+  Right: 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.9)] ring-1 ring-white/90 dark:ring-slate-950/80',
+};
+
+const ReaderView: React.FC<Props> = ({
+  doc,
+  onBack,
+  onUpdateDoc,
+  onRunOcr,
+  onDeepScan,
+  onFullPipeline,
+  nlpRunningDocId,
+  runAiRunningDocId,
+  runAiProgress,
+  isDarkMode,
+  wikis,
+  setWikis,
+  maxTranslationChunkSize = 2500,
+}) => {
   const [viewMode, setViewMode] = useState<'source' | 'transcript'>('transcript');
   const [sidebarMode, setSidebarMode] = useState<'pages' | 'signals' | 'intel' | 'events' | 'locations'>('pages');
   const [showSidebar, setShowSidebar] = useState(false);
@@ -146,6 +179,9 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
   const [editingOcrText, setEditingOcrText] = useState(false);
   const [editedOcrText, setEditedOcrText] = useState<string | null>(null);
   const [savingOcrEdits, setSavingOcrEdits] = useState(false);
+  const [newLocationName, setNewLocationName] = useState('');
+  const [editingLockedPublisher, setEditingLockedPublisher] = useState(false);
+  const [editingLockedAuthor, setEditingLockedAuthor] = useState(false);
   const [isDraggingPdf, setIsDraggingPdf] = useState(false);
   const pdfDragRef = useRef<{ active: boolean; startX: number; startY: number; scrollLeft: number; scrollTop: number }>({
     active: false,
@@ -184,6 +220,8 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
     setEditingOcrText(false);
     setEditedOcrText(null);
     setSavingOcrEdits(false);
+    setEditingLockedPublisher(false);
+    setEditingLockedAuthor(false);
   }, [doc.id]);
 
   const scrollToPage = (index: number) => {
@@ -222,10 +260,17 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
 
   const handleAddSignal = () => {
     if (!newSignal.value.trim()) return;
+    const trimmed = newSignal.value.trim();
+    const dupKey = `${newSignal.category}|${normalizeRegistryKey(trimmed)}`;
+    if (normalizeRegistryKey(trimmed) && (doc.manualSignals ?? []).some((s) => `${s.category}|${normalizeRegistryKey(s.value || '')}` === dupKey)) {
+      setCleanupFeedback(`"${trimmed}" is already listed as a subject (${newSignal.category})`);
+      setTimeout(() => setCleanupFeedback(null), 2500);
+      return;
+    }
     const signal: ManualSignal = {
       id: `sig-${Date.now()}`,
       category: newSignal.category,
-      value: newSignal.value.trim(),
+      value: trimmed,
       bias: newSignal.bias,
       politicalBias: newSignal.politicalBias,
       trustScore: newSignal.trustScore,
@@ -250,7 +295,13 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
   };
 
   const removeSignal = (id: string) => {
-    onUpdateDoc({ ...doc, manualSignals: doc.manualSignals.filter(s => s.id !== id) });
+    const sig = doc.manualSignals.find(s => s.id === id);
+    if (!sig) return;
+    onUpdateDoc({
+      ...doc,
+      manualSignals: doc.manualSignals.filter(s => s.id !== id),
+      reprocessSuppressions: suppressionsAfterRemovingSignal(doc.reprocessSuppressions, sig),
+    });
   };
 
   const updateSignal = (id: string, updates: Partial<Pick<ManualSignal, 'politicalBias' | 'trustScore' | 'priorConvictions' | 'value' | 'category' | 'forensicRole'>>) => {
@@ -302,7 +353,13 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
 
   const removeEvent = (id: string) => {
     const currentTimeline = doc.timeline ?? [];
-    onUpdateDoc({ ...doc, timeline: currentTimeline.filter(e => e.id !== id) });
+    const ev = currentTimeline.find(e => e.id === id);
+    if (!ev) return;
+    onUpdateDoc({
+      ...doc,
+      timeline: currentTimeline.filter(e => e.id !== id),
+      reprocessSuppressions: suppressionsAfterRemovingTimelineEvent(doc.reprocessSuppressions, ev),
+    });
   };
 
   const openNonEntityPreview = () => {
@@ -319,7 +376,11 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
     if (!nonEntityPreview?.length) { setNonEntityPreview(null); return; }
     const ids = new Set(nonEntityPreview.map(s => s.id));
     const kept = (doc.manualSignals ?? []).filter(s => !ids.has(s.id));
-    onUpdateDoc({ ...doc, manualSignals: kept });
+    let nextSuppress = doc.reprocessSuppressions;
+    for (const s of nonEntityPreview) {
+      nextSuppress = suppressionsAfterRemovingSignal(nextSuppress, s);
+    }
+    onUpdateDoc({ ...doc, manualSignals: kept, reprocessSuppressions: nextSuppress });
     setCleanupFeedback(`Removed ${nonEntityPreview.length} signal${nonEntityPreview.length === 1 ? '' : 's'}`);
     setTimeout(() => setCleanupFeedback(null), 3500);
     setNonEntityPreview(null);
@@ -328,26 +389,61 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
   const handleRemoveLocationEntry = (loc: { name: string; lat: number; lng: number; source: 'extracted' | 'tagged' }) => {
     if (loc.source === 'extracted') {
       const nextLocations = (doc.locations ?? []).filter(l => !(l.name === loc.name && l.lat === loc.lat && l.lng === loc.lng));
-      onUpdateDoc({ ...doc, locations: nextLocations });
+      onUpdateDoc({
+        ...doc,
+        locations: nextLocations,
+        reprocessSuppressions: suppressionsAfterRemovingExtractedLocation(doc.reprocessSuppressions, loc.name),
+      });
     } else {
       const nextSignals = (doc.manualSignals ?? []).filter(s => !(s.category === 'Location' && s.value === loc.name));
-      onUpdateDoc({ ...doc, manualSignals: nextSignals });
+      onUpdateDoc({
+        ...doc,
+        manualSignals: nextSignals,
+        reprocessSuppressions: suppressionsAfterRemovingTaggedLocation(doc.reprocessSuppressions, loc.name),
+      });
     }
   };
 
+  const handleAddLocationFromLocationsTab = () => {
+    const value = newLocationName.trim();
+    if (!value) return;
+    const exists = (doc.manualSignals ?? []).some(
+      (signal) => signal.category === 'Location' && signal.value.trim().toLowerCase() === value.toLowerCase()
+    );
+    if (exists) {
+      setCleanupFeedback(`"${value}" is already tagged as a location`);
+      setTimeout(() => setCleanupFeedback(null), 2500);
+      return;
+    }
+    const signal: ManualSignal = {
+      id: `sig-${Date.now()}`,
+      category: 'Location',
+      value,
+      bias: 'Neutral',
+      politicalBias: 'None',
+      trustScore: 50,
+      priorConvictions: 'Unknown',
+      linkedBitIds: [],
+    };
+    onUpdateDoc({ ...doc, manualSignals: [signal, ...(doc.manualSignals ?? [])] });
+    setNewLocationName('');
+  };
+
   const getPinnedRegistryEntry = (value: string) => {
-    const key = value.trim().toLowerCase();
+    const key = normalizeRegistryKey(value);
     return key ? entityRegistry[key] : undefined;
   };
 
   const isPinnedGlobally = (value: string) => Boolean(getPinnedRegistryEntry(value));
+  const getLeanMarkerClass = (lean?: PoliticalLean) => (lean && lean !== 'None' ? LEAN_MARKER_CLASS[lean] : null);
 
   const handlePinToRegistry = async (entry: { id: string; value: string; category: ManualSignal['category'] }) => {
     if (!entry.value?.trim()) return;
     try {
       setPinningGlobal(entry.id);
       const current = entityRegistry;
-      const key = entry.value.trim().toLowerCase();
+      const key = normalizeRegistryKey(entry.value);
+      if (!key) return;
       if (current[key]) {
         setCleanupFeedback(`"${entry.value}" is already pinned globally as ${current[key].category}`);
         setTimeout(() => setCleanupFeedback(null), 3000);
@@ -433,19 +529,56 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
             <h2 className="text-[10px] font-black uppercase truncate max-w-[150px]">{doc.title}</h2>
             <p className="text-[7px] font-bold text-slate-500 uppercase">Category: {doc.docCategory || 'Unclassified'}</p>
             {(doc.author || doc.publisher) && (
-              <p className="text-[7px] font-bold text-slate-400 dark:text-slate-500 mt-0.5">
-                {[doc.author && `Author: ${doc.author}`, doc.publisher && `Publisher: ${doc.publisher}`].filter(Boolean).join(' · ')}
+              <p className="text-[7px] font-bold text-slate-400 dark:text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                {doc.author && (
+                  <span className="inline-flex items-center gap-1">
+                    <span>Author: {doc.author}</span>
+                    {getLeanMarkerClass(doc.authorPoliticalLean) && (
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${getLeanMarkerClass(doc.authorPoliticalLean)}`}
+                        title={`Author political lean: ${doc.authorPoliticalLean}`}
+                      />
+                    )}
+                  </span>
+                )}
+                {doc.author && doc.publisher && <span className="text-slate-500">·</span>}
+                {doc.publisher && (
+                  <span className="inline-flex items-center gap-1">
+                    <span>Publisher: {doc.publisher}</span>
+                    {getLeanMarkerClass(doc.publisherPoliticalLean) && (
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${getLeanMarkerClass(doc.publisherPoliticalLean)}`}
+                        title={`Publisher political lean: ${doc.publisherPoliticalLean}`}
+                      />
+                    )}
+                  </span>
+                )}
               </p>
             )}
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-           {onRunOcr && (
+           {(onRunOcr || onFullPipeline) && (
              doc.status === 'pending' ? (
-               <button onClick={() => onRunOcr(doc.id)} className="flex items-center gap-1.5 px-3 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-[9px] font-black uppercase tracking-widest shadow-md transition-all">
-                 <ScanLine size={14} /> Run OCR
-               </button>
+               onFullPipeline ? (
+                 <button
+                   type="button"
+                   onClick={() => onFullPipeline(doc)}
+                   className="flex items-center gap-1.5 px-3 py-2 bg-gradient-to-r from-amber-600 via-indigo-600 to-violet-600 hover:from-amber-500 hover:via-indigo-500 hover:to-violet-500 text-white rounded-lg text-[9px] font-black uppercase tracking-widest shadow-md transition-all"
+                   title="OCR, then NLP (entities, timeline, locations) and Run AI if enabled in Settings — same as Library Process"
+                 >
+                   <Zap size={14} /> Process
+                 </button>
+               ) : (
+                 <button
+                   type="button"
+                   onClick={() => onRunOcr?.(doc.id)}
+                   className="flex items-center gap-1.5 px-3 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-[9px] font-black uppercase tracking-widest shadow-md transition-all"
+                 >
+                   <ScanLine size={14} /> Run OCR
+                 </button>
+               )
              ) : doc.status === 'processing' ? (
                <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-700 text-slate-300 text-[9px] font-black uppercase">
                  <Loader2 size={14} className="animate-spin" /> OCR {doc.ocrProgress ?? 0}%
@@ -454,6 +587,37 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
                <span className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[9px] font-black uppercase border border-emerald-500/20">
                  <CheckCircle2 size={14} /> OCR complete
                </span>
+             )
+           )}
+           {doc.status === 'complete' && doc.textContent?.trim() && onFullPipeline && (
+             runAiRunningDocId === doc.id ? (
+               <div className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20 text-[9px] font-black uppercase">
+                 <Loader2 size={14} className="animate-spin flex-shrink-0" />
+                 AI {runAiProgress ?? 0}%
+               </div>
+             ) : nlpRunningDocId === doc.id ? (
+               <div className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 text-[9px] font-black uppercase">
+                 <Loader2 size={14} className="animate-spin flex-shrink-0" />
+                 NLP…
+               </div>
+             ) : doc.hasAiAnalysis ? (
+               <button
+                 type="button"
+                 onClick={() => onFullPipeline(doc)}
+                 className="flex items-center gap-1.5 px-3 py-2 bg-slate-600 hover:bg-slate-500 dark:bg-slate-500 dark:hover:bg-slate-400 text-white rounded-lg text-[9px] font-black uppercase tracking-widest shadow border border-slate-500/50 transition-all"
+                 title="Reprocess this document (NLP → Run AI if enabled)"
+               >
+                 <Zap size={14} /> Redo
+               </button>
+             ) : (
+               <button
+                 type="button"
+                 onClick={() => onFullPipeline(doc)}
+                 className="flex items-center gap-1.5 px-3 py-2 bg-gradient-to-r from-amber-600 via-indigo-600 to-violet-600 hover:from-amber-500 hover:via-indigo-500 hover:to-violet-500 text-white rounded-lg text-[9px] font-black uppercase tracking-widest shadow-md transition-all"
+                 title="Run NLP on text (entities, locations, timeline) and queue Run AI if enabled in Settings"
+               >
+                 <Zap size={14} /> Process
+               </button>
              )
            )}
            {doc.status === 'complete' && doc.textContent?.trim() && (
@@ -686,25 +850,51 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
                        </select>
                      </div>
                      <div>
-                       <label className="text-[7px] font-black text-slate-500 uppercase block mb-1">Publisher</label>
+                       <label className="text-[7px] font-black text-slate-500 uppercase flex items-center gap-1 mb-1">
+                         <span>Publisher</span>
+                         {getLeanMarkerClass(doc.publisherPoliticalLean) && (
+                           <span
+                             className={`w-2 h-2 rounded-full ${getLeanMarkerClass(doc.publisherPoliticalLean)}`}
+                             title={`Publisher political lean: ${doc.publisherPoliticalLean}`}
+                           />
+                         )}
+                       </label>
                        <div className="flex gap-2">
                          <input
                            type="text"
                            value={doc.publisher ?? ''}
-                           onChange={(e) => onUpdateDoc({ ...doc, publisher: e.target.value, publisherAutoDetected: false })}
-                           disabled={Boolean(doc.publisherAutoDetected)}
+                           onChange={(e) => onUpdateDoc({ ...doc, publisher: e.target.value })}
+                           disabled={Boolean(doc.publisherAutoDetected) && !editingLockedPublisher}
                            placeholder="Organization / outlet…"
                            className={`flex-1 min-w-0 p-2 rounded-xl text-[10px] font-medium border outline-none ${
                              doc.publisherAutoDetected
                                ? isDarkMode
-                                 ? 'bg-amber-500/15 border-amber-500/40 text-amber-200 cursor-not-allowed'
-                                 : 'bg-amber-100 border-amber-300 text-amber-900 cursor-not-allowed'
+                                 ? editingLockedPublisher
+                                   ? 'bg-amber-500/10 border-amber-500/50 text-amber-100'
+                                   : 'bg-amber-500/15 border-amber-500/40 text-amber-200 cursor-not-allowed'
+                                 : editingLockedPublisher
+                                   ? 'bg-amber-50 border-amber-400 text-amber-900'
+                                   : 'bg-amber-100 border-amber-300 text-amber-900 cursor-not-allowed'
                                : isDarkMode
                                  ? 'bg-slate-950 border-slate-800'
                                  : 'bg-white border-slate-200 shadow-inner'
                            }`}
-                           title={doc.publisherAutoDetected ? 'Publisher auto-detected during processing and locked from editing' : undefined}
+                           title={doc.publisherAutoDetected ? (editingLockedPublisher ? 'Editing auto-detected publisher. Click Lock to acknowledge the corrected permanent value.' : 'Publisher auto-detected during processing and locked from editing') : undefined}
                          />
+                         {doc.publisherAutoDetected && (
+                           <button
+                             type="button"
+                             onClick={() => setEditingLockedPublisher((prev) => !prev)}
+                             className={`px-2 py-1 rounded-xl text-[8px] font-black uppercase border ${
+                               editingLockedPublisher
+                                 ? 'border-amber-500/60 bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                                 : 'border-amber-500/40 text-amber-600 dark:text-amber-300 hover:bg-amber-500/10'
+                             }`}
+                             title={editingLockedPublisher ? 'Lock corrected publisher and return to acknowledged orange state' : 'Temporarily unlock auto-detected publisher for editing'}
+                           >
+                             {editingLockedPublisher ? 'Lock' : 'Edit'}
+                           </button>
+                         )}
                          <select
                            value={doc.publisherPoliticalLean ?? 'None'}
                            onChange={(e) => onUpdateDoc({ ...doc, publisherPoliticalLean: e.target.value as PoliticalLean })}
@@ -716,25 +906,51 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
                        </div>
                      </div>
                      <div>
-                       <label className="text-[7px] font-black text-slate-500 uppercase block mb-1">Author</label>
+                       <label className="text-[7px] font-black text-slate-500 uppercase flex items-center gap-1 mb-1">
+                         <span>Author</span>
+                         {getLeanMarkerClass(doc.authorPoliticalLean) && (
+                           <span
+                             className={`w-2 h-2 rounded-full ${getLeanMarkerClass(doc.authorPoliticalLean)}`}
+                             title={`Author political lean: ${doc.authorPoliticalLean}`}
+                           />
+                         )}
+                       </label>
                        <div className="flex gap-2">
                          <input
                            type="text"
                            value={doc.author ?? ''}
-                           onChange={(e) => onUpdateDoc({ ...doc, author: e.target.value, authorAutoDetected: false })}
-                           disabled={Boolean(doc.authorAutoDetected)}
+                           onChange={(e) => onUpdateDoc({ ...doc, author: e.target.value })}
+                           disabled={Boolean(doc.authorAutoDetected) && !editingLockedAuthor}
                            placeholder="Person or author name…"
                            className={`flex-1 min-w-0 p-2 rounded-xl text-[10px] font-medium border outline-none ${
                              doc.authorAutoDetected
                                ? isDarkMode
-                                 ? 'bg-amber-500/15 border-amber-500/40 text-amber-200 cursor-not-allowed'
-                                 : 'bg-amber-100 border-amber-300 text-amber-900 cursor-not-allowed'
+                                 ? editingLockedAuthor
+                                   ? 'bg-amber-500/10 border-amber-500/50 text-amber-100'
+                                   : 'bg-amber-500/15 border-amber-500/40 text-amber-200 cursor-not-allowed'
+                                 : editingLockedAuthor
+                                   ? 'bg-amber-50 border-amber-400 text-amber-900'
+                                   : 'bg-amber-100 border-amber-300 text-amber-900 cursor-not-allowed'
                                : isDarkMode
                                  ? 'bg-slate-950 border-slate-800'
                                  : 'bg-white border-slate-200 shadow-inner'
                            }`}
-                           title={doc.authorAutoDetected ? 'Author auto-detected during processing and locked from editing' : undefined}
+                           title={doc.authorAutoDetected ? (editingLockedAuthor ? 'Editing auto-detected author. Click Lock to acknowledge the corrected permanent value.' : 'Author auto-detected during processing and locked from editing') : undefined}
                          />
+                         {doc.authorAutoDetected && (
+                           <button
+                             type="button"
+                             onClick={() => setEditingLockedAuthor((prev) => !prev)}
+                             className={`px-2 py-1 rounded-xl text-[8px] font-black uppercase border ${
+                               editingLockedAuthor
+                                 ? 'border-amber-500/60 bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                                 : 'border-amber-500/40 text-amber-600 dark:text-amber-300 hover:bg-amber-500/10'
+                             }`}
+                             title={editingLockedAuthor ? 'Lock corrected author and return to acknowledged orange state' : 'Temporarily unlock auto-detected author for editing'}
+                           >
+                             {editingLockedAuthor ? 'Lock' : 'Edit'}
+                           </button>
+                         )}
                          <select
                            value={doc.authorPoliticalLean ?? 'None'}
                            onChange={(e) => onUpdateDoc({ ...doc, authorPoliticalLean: e.target.value as PoliticalLean })}
@@ -837,7 +1053,15 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
                                 className="min-w-0 flex-1 text-left rounded p-1 -m-1 hover:bg-indigo-500/10 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500/50 focus:ring-inset"
                                 title="Click to edit subject or change type"
                               >
-                                <p className="text-[10px] font-black truncate">{sig.value}</p>
+                                <div className="flex items-center gap-1 min-w-0">
+                                  <p className="text-[10px] font-black truncate">{sig.value}</p>
+                                  {sig.autoDetected && getLeanMarkerClass(sig.politicalBias) && (
+                                    <span
+                                      className={`w-2 h-2 rounded-full flex-shrink-0 ${getLeanMarkerClass(sig.politicalBias)}`}
+                                      title={`Auto-detected signal lean: ${sig.politicalBias}`}
+                                    />
+                                  )}
+                                </div>
                                 <p className="text-[7px] font-bold text-slate-500 uppercase">{sig.category}</p>
                                 {sig.forensicRole?.trim() && (
                                   <p className={`mt-1 text-[9px] leading-snug line-clamp-2 ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
@@ -975,7 +1199,7 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
                   {sortedTimeline.length === 0 && (
                     <p className="text-[8px] text-slate-500 text-center py-4">
                       <span className="uppercase font-black block mb-1">No events yet</span>
-                      Run <strong>Process</strong> in Library to detect dates and events from the document, or add them above.
+                      Click <strong>Process</strong> in the Reader header (or use <strong>Process</strong> in Library) to detect dates and events, or add them above.
                     </p>
                   )}
                 </div>
@@ -984,6 +1208,31 @@ const ReaderView: React.FC<Props> = ({ doc, onBack, onUpdateDoc, onRunOcr, onDee
               <div className="space-y-6">
                 <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2"><MapPin size={12} /> Locations</p>
                 <p className="text-[8px] text-slate-500">Extracted and tagged locations for this document. View all on the Locations tab.</p>
+                <div className="space-y-2">
+                  <p className="text-[8px] font-black text-slate-500 uppercase">Add location</p>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={newLocationName}
+                      onChange={(e) => setNewLocationName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddLocationFromLocationsTab();
+                        }
+                      }}
+                      placeholder="City, region, site..."
+                      className={`flex-1 p-2 rounded-xl text-[10px] font-medium border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200 shadow-inner'}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddLocationFromLocationsTab}
+                      className="px-3 py-2 rounded-xl bg-indigo-600 text-white text-[8px] font-black uppercase"
+                    >
+                      Add
+                    </button>
+                  </div>
+                </div>
                 <div className="space-y-2 border-t pt-4 border-slate-500/10">
                   <p className="text-[8px] font-black text-slate-500 uppercase mb-2">Detected locations ({readerLocationsCombined.length})</p>
                   {readerLocationsCombined.length === 0 ? (

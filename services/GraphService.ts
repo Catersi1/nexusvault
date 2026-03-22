@@ -71,6 +71,27 @@ export function serializeGraph(graph: GraphInstance): SerializedGraphState {
   return graph.export();
 }
 
+/**
+ * Add a user-drawn directed edge on the knowledge graph (Evidence Board).
+ * Returns updated serialized state, or the same reference if nothing changed.
+ */
+export function addManualDirectedEdge(
+  existingSerialized: SerializedGraphState | null,
+  sourceId: string,
+  targetId: string,
+  edgeType = 'manual'
+): SerializedGraphState | null {
+  const src = (sourceId || '').trim();
+  const tgt = (targetId || '').trim();
+  if (!src || !tgt || src === tgt) return existingSerialized;
+  const g = deserializeGraph(existingSerialized) ?? createGraph();
+  if (!g.hasNode(src) || !g.hasNode(tgt)) return existingSerialized;
+  if (g.hasDirectedEdge(src, tgt)) return existingSerialized;
+  const t = (edgeType || 'manual').trim().slice(0, 80) || 'manual';
+  g.addDirectedEdge(src, tgt, { type: t });
+  return serializeGraph(g);
+}
+
 /** Add or merge nodes from documents (entities + manualSignals) and wikis. Dedupe by id. */
 export function addFromNer(
   graph: GraphInstance,

@@ -1,5 +1,5 @@
 
-import React, { useState, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useRef, useMemo, useCallback, useEffect } from 'react';
 import {
   Plus, Link as LinkIcon, Trash2, Maximize2,
   FileText, User, StickyNote, Network, Pyramid, Info, Search, Database, Hash, Building,
@@ -8,7 +8,7 @@ import {
 import { ForceGraph2D } from 'react-force-graph';
 import { DocumentData, CanvasNode, CanvasLink, CanvasViewMode, CanvasGraphType, CanvasNodeShape, ForensicWiki } from '../types';
 import { loadRegistryHidden } from '../services/registryHidden';
-import { deserializeGraph, getGraphData, type SerializedGraphState } from '../services/GraphService';
+import { addManualDirectedEdge, deserializeGraph, getGraphData, type SerializedGraphState } from '../services/GraphService';
 
 const GRAPH_TABS: { id: CanvasGraphType; label: string; icon: React.ReactNode }[] = [
   { id: 'forensic', label: 'Evidence Board', icon: <Database size={14} /> },
@@ -57,6 +57,10 @@ const ForensicCanvas: React.FC<Props> = ({ documents, nodes, setNodes, links, se
   const [bankSearch, setBankSearch] = useState('');
   const [graphSearch, setGraphSearch] = useState('');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  /** Evidence Board (ForceGraph): two-click manual linking */
+  const [forensicConnectMode, setForensicConnectMode] = useState(false);
+  const [forensicLinkSourceId, setForensicLinkSourceId] = useState<string | null>(null);
+  const [manualEdgeType, setManualEdgeType] = useState('related');
   const forceGraphRef = useRef<{ d3ReheatSimulation?: () => void } | null>(null);
 
   const [transform, setTransform] = useState({ x: 0, y: 0, scale: 1.0 });
@@ -94,6 +98,47 @@ const ForensicCanvas: React.FC<Props> = ({ documents, nodes, setNodes, links, se
   const selectedNode = selectedNodeId ? graphData.nodes.find(n => n.id === selectedNodeId) : null;
   const linkedDocIds = (selectedNode?.evidenceDocIds as string[] | undefined) || [];
   const wiki = selectedNodeId && wikis?.find(w => (w.name || '').trim().toLowerCase().replace(/\s+/g, '_') === selectedNodeId);
+
+  useEffect(() => {
+    if (!forensicConnectMode) setForensicLinkSourceId(null);
+  }, [forensicConnectMode]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setForensicLinkSourceId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const handleForensicNodeClick = useCallback((rawId: string | undefined) => {
+    const id = rawId ?? '';
+    if (!id) return;
+    if (graphType === 'forensic' && forensicConnectMode && onGraphChange) {
+      if (!forensicLinkSourceId) {
+        setForensicLinkSourceId(id);
+        setSelectedNodeId(id);
+        return;
+      }
+      if (forensicLinkSourceId === id) {
+        setForensicLinkSourceId(null);
+        return;
+      }
+      const before = graphSerialized ?? null;
+      const relType = manualEdgeType.trim() || 'related';
+      const next = addManualDirectedEdge(before, forensicLinkSourceId, id, relType);
+      if (next !== before) {
+        onGraphChange(next);
+        setForensicLinkSourceId(null);
+        setSelectedNodeId(id);
+      } else {
+        window.alert('Could not add that link. Build the graph first (sidebar), pick two different nodes, or a link in that direction may already exist.');
+        setForensicLinkSourceId(null);
+      }
+      return;
+    }
+    setSelectedNodeId(id);
+  }, [graphType, forensicConnectMode, onGraphChange, forensicLinkSourceId, graphSerialized, manualEdgeType]);
 
   const intelBank = useMemo(() => {
     const hidden = loadRegistryHidden();
@@ -295,6 +340,12 @@ const ForensicCanvas: React.FC<Props> = ({ documents, nodes, setNodes, links, se
                   <p className="text-[8px] text-slate-500">Entities + relations from all docs</p>
                 </div>
               )}
+              <div className={`rounded-xl border p-3 space-y-2 ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-indigo-50/80 border-indigo-100'}`}>
+                <p className="text-[9px] font-black uppercase text-violet-500 tracking-widest">Manual links</p>
+                <p className="text-[8px] text-slate-500 leading-relaxed">
+                  Use <span className="font-black text-slate-600 dark:text-slate-300">Connect</span> in the header, set an optional relation label, then click <span className="font-black">source → target</span> on the graph. Esc clears the pending source.
+                </p>
+              </div>
               <div className="relative">
                 <Search size={12} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
                 <input
@@ -516,12 +567,46 @@ const ForensicCanvas: React.FC<Props> = ({ documents, nodes, setNodes, links, se
           <div>
             <h2 className="text-lg font-black tracking-tight">Canvas · {GRAPH_TABS.find(t => t.id === graphType)?.label}</h2>
             <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">
-              {graphType === 'forensic' ? 'Knowledge graph · Click node for details · Build Graph in sidebar' : `Scale ${Math.round(transform.scale * 100)}% · Pan & zoom · Link nodes with link tool`}
+              {graphType === 'forensic'
+                ? forensicConnectMode
+                  ? forensicLinkSourceId
+                    ? 'Connect mode: click the target node · Esc clears source'
+                    : 'Connect mode: click the source node first'
+                  : 'Knowledge graph · Connect (header) to draw links · Build Graph in sidebar'
+                : `Scale ${Math.round(transform.scale * 100)}% · Pan & zoom · Link nodes with link tool`}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap justify-end">
             {graphType === 'forensic' && (
-              <button onClick={() => forceGraphRef.current?.d3ReheatSimulation?.()} className="flex items-center gap-2 px-3 py-1.5 rounded-lg border text-[9px] font-black uppercase hover:bg-indigo-500/20 border-indigo-500/50" title="Re-run force layout"><LayoutGrid size={12} /> Auto-layout</button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setForensicConnectMode(v => !v)}
+                  title="Click two nodes in order to add a directed link"
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-[9px] font-black uppercase transition-colors ${
+                    forensicConnectMode
+                      ? 'bg-violet-600 text-white border-violet-500 shadow-lg shadow-violet-500/20'
+                      : isDarkMode
+                        ? 'border-slate-600 text-slate-300 hover:bg-violet-500/10 border-violet-500/40'
+                        : 'border-slate-200 text-slate-600 hover:bg-violet-50 border-violet-300'
+                  }`}
+                >
+                  <LinkIcon size={12} /> Connect
+                </button>
+                <label className={`flex items-center gap-1.5 text-[9px] font-bold uppercase ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+                  <span className="hidden sm:inline">Rel.</span>
+                  <input
+                    value={manualEdgeType}
+                    onChange={e => setManualEdgeType(e.target.value)}
+                    placeholder="related"
+                    className={`w-24 px-2 py-1 rounded-md border text-[10px] font-semibold normal-case outline-none focus:ring-1 focus:ring-violet-500 ${
+                      isDarkMode ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-white border-slate-200 text-slate-800'
+                    }`}
+                    title="Label stored on the new edge (e.g. works_for, related)"
+                  />
+                </label>
+                <button onClick={() => forceGraphRef.current?.d3ReheatSimulation?.()} className="flex items-center gap-2 px-3 py-1.5 rounded-lg border text-[9px] font-black uppercase hover:bg-indigo-500/20 border-indigo-500/50" title="Re-run force layout"><LayoutGrid size={12} /> Auto-layout</button>
+              </>
             )}
             <div className={`flex p-1 rounded-xl border ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
               <button onClick={() => setViewMode('Network')} className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-[9px] font-black uppercase ${viewMode === 'Network' ? 'bg-indigo-600 text-white' : 'text-slate-500'}`}><Network size={12} /> Network</button>
@@ -539,11 +624,15 @@ const ForensicCanvas: React.FC<Props> = ({ documents, nodes, setNodes, links, se
                 graphData={graphData}
                 nodeId="id"
                 nodeLabel={(n: { label?: string }) => (n as { label?: string }).label ?? ''}
-                nodeColor={(n: { color?: string }) => (n as { color?: string }).color ?? (isDarkMode ? '#94a3b8' : '#64748b')}
+                nodeColor={(n: { id?: string; color?: string }) => {
+                  const id = (n as { id: string }).id;
+                  if (forensicConnectMode && forensicLinkSourceId && id === forensicLinkSourceId) return '#a78bfa';
+                  return (n as { color?: string }).color ?? (isDarkMode ? '#94a3b8' : '#64748b');
+                }}
                 nodeVisibility={(n: { id?: string }) => !graphSearchLower || highlightNodes.has((n as { id: string }).id)}
                 linkVisibility={(l: { source?: string; target?: string; type?: string }) => !graphSearchLower || highlightLinks.has(`${(l as { source: string }).source}-${(l as { target: string }).target}`)}
                 linkColor={() => isDarkMode ? 'rgba(148,163,184,0.4)' : 'rgba(100,116,139,0.4)'}
-                onNodeClick={(n: { id?: string }) => setSelectedNodeId((n as { id: string }).id ?? null)}
+                onNodeClick={(n: { id?: string }) => handleForensicNodeClick((n as { id?: string }).id)}
                 backgroundColor={isDarkMode ? '#0f172a' : '#f8fafc'}
               />
             </div>

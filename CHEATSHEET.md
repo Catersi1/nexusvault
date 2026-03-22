@@ -77,6 +77,23 @@ npm run preview  # Serve dist/ locally (default port 4173)
 
 ---
 
+## Neo4j bridge & Graph library
+
+- **Tab:** **Graph library** — spreadsheet view for **kg_extractor JSON** or **Neo4j** (via bridge).
+- **Bridge:** From the project root, with Neo4j running. Easiest: copy `.env.example` to **`.env`** or **`.env.local`**, set **`NEO4J_PASSWORD`**, then:
+  ```bash
+  npm run neo4j-bridge
+  ```
+  Or one-off: `NEO4J_PASSWORD=yourpass npm run neo4j-bridge`
+  Default HTTP: `http://127.0.0.1:4747`. **Dev (port 3000):** empty or `127.0.0.1:4747` in Settings — the app still calls **`/neo4j-bridge`** (Vite proxy) so CORS does not block. **Neo4j connection status** persists in localStorage; **last sidebar tab** persists on reload (`nexus_active_tab`).
+- **Auto-sync:** Settings → Neo4j → enable **Automatically sync vault to Neo4j** — ~50s after you stop editing, the app pushes the vault (bridge must stay running).
+- **Canvas:** Select rows → **Open on Canvas** merges those nodes and internal links into the forensic Canvas tab.
+- **Vault + RAG mirror:** **Settings → Neo4j bridge → Push vault + RAG to Neo4j** calls `POST /sync/nexus-vault` and sends documents (excerpts), Case Logic RAG text, **embedded RAG chunks** from IndexedDB (after Re-embed), wikis, manual signals, intel bits, case notes, and the serialized knowledge graph. In Neo4j: `NexusDocument`, `NexusRagEntry`, `NexusVectorChunk`, `NexusWiki`, `NexusCaseNote`, `NexusManualSignal`, `NexusInformationBit`, plus `GraphNode` / `GRAPH_REL` and `EVIDENCE_IN` / `FROM_DOCUMENT` / `SUPPORTS_DOCUMENT` links.
+- **Browse vault in app:** Graph library → Neo4j → **Refresh** uses `GET /export?vault=1` to load **Vault docs**, **Curated RAG**, **Embedding RAG**, etc.
+- **Graph-only sync:** `POST /sync` still accepts `{ nodes, links }` only.
+
+---
+
 ## Vault & data
 
 - **Same URL = same data.** Always use the same origin (e.g. http://localhost:3000). Bookmark it.
@@ -90,6 +107,36 @@ npm run preview  # Serve dist/ locally (default port 4173)
 
 - **File:** `nexus-pdf-extract.html` (open in browser).
 - **Paste guide:** See `NEXUS_PASTE_GUIDE.md` for where to paste extracted blocks in the main app.
+
+---
+
+## Offline @xenova/transformers (RAG / NER / translation)
+
+This app configures Transformers.js in **`services/transformersEnvSetup.ts`** (not ad-hoc in each feature).
+
+- **Browser:** models load from the URL **`/models/`**. Dev server maps **`~/Downloads/xenova`** → `/models/` by default (override with `VITE_XENOVA_FILES_DIR`). For production builds, use **`public/models/`** or another host. Do **not** put filesystem paths into the client bundle.
+- **Settings UI:** **Settings → Offline Xenova models** — toggle local-only (no Hub download), edit `/models` path and optional ONNX file, **Apply paths**, or **Reset to build defaults** (uses `.env` again).
+- **Copy** `.env.example` → `.env`, then e.g.:
+  - `VITE_TRANSFORMERS_ALLOW_REMOTE=false`
+  - `VITE_TRANSFORMERS_LOCAL_MODEL_PATH=/models/`
+  - Optional ONNX override: `VITE_TRANSFORMERS_MODEL_FILE_NAME=onnx/model_quantized.onnx` (library option is **`model_file_name`**, not `model_file_path`).
+- **Layout:** `public/models/Xenova/<model-id>/` with Hub files (see `public/models/README.md`).
+
+---
+
+## Library performance (dev notes)
+
+- **Scroll:** Library scroll position uses a **ref** in `App.tsx` (`libraryScrollTopRef`), not React state — scrolling no longer re-renders the whole app each tick.
+- **Column widths:** Saved to `localStorage` on **pointer up** (or double-click reset), not on every drag move.
+- **Vault #:** Each row shows **Vault #N** under the file metadata (stable order: all non–zero-size docs in the vault). Search **`#42`** or **`42`** (digits only) to jump to that vault number.
+
+---
+
+## Analysis tab — document sentiment
+
+- **Logic file:** `utils/documentSentiment.ts` — edit **positive/negative** lists for valence, **`POLITICAL_LEFT_LEXICON` / `POLITICAL_RIGHT_LEXICON`** for the Left↔Right meter, and **`CURATED_WEIGHT_*`** / **`POLITICAL_CURATED_WEIGHT`**.
+- **Valence:** Subject **Stance** + **Verdict** + summary keywords.
+- **Political framing:** **Reader** → author & publisher **political lean**; **Analysis** → document **Bias**; plus political cue words in the **same** summary text (AI, analyst, or extracted overview). Tagging a left-leaning author + a rich analyst summary gives a more grounded axis than keywords alone.
 
 ---
 

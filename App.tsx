@@ -19,6 +19,17 @@ import { VaultService } from './services/vaultService';
 import { buildChunksFromVault, embedAndStoreChunks, retrieve } from './services/RagService';
 import { isTagalogHeuristic, translateTagalogToEnglish } from './services/TranslationService';
 import { getMinimizeApiCalls, setMinimizeApiCalls as persistMinimizeApi, getApiCallsSession, incrementApiCallsSession, resetApiCallsSession, hashForCache, keywordOverlapScore } from './utils/llmCacheUtils';
+import {
+  mergeEntitiesIntoManualSignals,
+  applyEntityRegistryToSignals,
+} from './utils/entityRegistryUtils';
+import {
+  entityPairSuppressionKey,
+  filterEntitiesWithSuppressions,
+  filterLocationsWithSuppressions,
+  filterTimelineWithSuppressions,
+  suppressionSetsFromDoc,
+} from './utils/reprocessSuppressions';
 import LibraryView from './components/LibraryView';
 import CaseLogicView from './components/CaseLogicView';
 import AnalyticsView from './components/AnalyticsView';
@@ -31,34 +42,14 @@ import SettingsView from './components/SettingsView';
 import PublicMarketplace from './components/PublicMarketplace';
 import IntelligenceWiki from './components/IntelligenceWiki';
 import WebResearchView from './components/WebResearchView';
-import KgLibraryView from './components/KgLibraryView';
-
-function mergeEntitiesIntoManualSignals(
-  existing: ManualSignal[],
-  entities: { name: string; type: string }[]
-): ManualSignal[] {
-  const key = (s: ManualSignal) => `${s.category}|${s.value.trim().toLowerCase()}`;
-  const existingKeys = new Set(existing.map(key));
-  const added: ManualSignal[] = [];
-  for (const e of entities) {
-    const name = e.name.trim();
-    if (!name) continue;
-    const category: ManualSignal['category'] = e.type === 'Person' ? 'Person' : 'Entity';
-    if (existingKeys.has(`${category}|${name.toLowerCase()}`)) continue;
-    existingKeys.add(`${category}|${name.toLowerCase()}`);
-    added.push({
-      id: `sig-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      category,
-      value: name,
-      bias: 'Neutral',
-      politicalBias: 'None',
-      trustScore: 50,
-      priorConvictions: 'Unknown',
-      linkedBitIds: []
-    });
-  }
-  return [...existing, ...added];
-}
+import KgLibraryView, { type KgLibraryCanvasPayload } from './components/KgLibraryView';
+import {
+  resolveNeo4jBridgeUrlForFetch,
+  neo4jBridgeHealth,
+  neo4jBridgeSyncNexusVault,
+  writeNeo4jHealthSnapshot,
+} from './services/neo4jBridgeService';
+import { buildNexusVaultNeo4jPayload } from './services/nexusNeo4jVaultPayload';
 
 function normalizeDocEntities(entities: { name: string; type: string }[] | undefined | null): Entity[] {
   return (entities || []).map((entity) => {
@@ -72,10 +63,6 @@ function normalizeDocEntities(entities: { name: string; type: string }[] | undef
   });
 }
 
-function normalizeEntityName(name: string): string {
-  return name.trim().toLowerCase();
-}
-
 function recoverStaleProcessingDoc(doc: DocumentData): DocumentData {
   if (doc.status !== 'processing') return doc;
   const hasRecoveredContent = Boolean(doc.textContent?.trim()) || (doc.pagePreviews?.length ?? 0) > 0 || doc.hasAiAnalysis;
@@ -84,20 +71,6 @@ function recoverStaleProcessingDoc(doc: DocumentData): DocumentData {
     status: hasRecoveredContent ? 'complete' : 'pending',
     ocrProgress: hasRecoveredContent ? 100 : 0,
   };
-}
-
-function applyEntityRegistryToSignals(
-  signals: ManualSignal[],
-  registry: EntityRegistry | null | undefined
-): ManualSignal[] {
-  if (!registry || Object.keys(registry).length === 0) return signals;
-  return signals.map(sig => {
-    const key = normalizeEntityName(sig.value || '');
-    const entry = registry[key];
-    if (!entry) return sig;
-    if (sig.category === entry.category) return sig;
-    return { ...sig, category: entry.category };
-  });
 }
 
 declare global {
@@ -113,7 +86,15 @@ declare global {
 }
 
 const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<ProjectTab>(ProjectTab.LIBRARY);
+  const [activeTab, setActiveTab] = useState<ProjectTab>(() => {
+    try {
+      const v = localStorage.getItem('nexus_active_tab');
+      if (v && (Object.values(ProjectTab) as string[]).includes(v)) return v as ProjectTab;
+    } catch {
+      /* ignore */
+    }
+    return ProjectTab.LIBRARY;
+  });
   const [documents, setDocuments] = useState<DocumentData[]>([]);
   const [selectedDoc, setSelectedDoc] = useState<DocumentData | null>(null);
   const [hasApiKey, setHasApiKey] = useState(false);
@@ -140,8 +121,10 @@ const App: React.FC = () => {
   const [maxTranslationChunkSize, setMaxTranslationChunkSize] = useState(2500);
   const [minimizeApiCalls, setMinimizeApiCallsState] = useState(true);
   const [deepAiScanEnabled, setDeepAiScanEnabled] = useState(false);
+  const [autoNeo4jSync, setAutoNeo4jSync] = useState(false);
   const [apiCallsSession, setApiCallsSession] = useState(0);
-  const [libraryScrollTop, setLibraryScrollTop] = useState(0);
+  /** Library scroll: ref only — avoids re-rendering the whole app on every scroll tick. */
+  const libraryScrollTopRef = useRef(0);
   const [entityRegistry, setEntityRegistry] = useState<EntityRegistry>({});
 
   const setMinimizeApiCalls = useCallback((v: boolean) => {
@@ -179,6 +162,148 @@ const App: React.FC = () => {
       return next.slice(0, 30);
     });
   }, []);
+
+  const importKgLibraryToCanvas = useCallback((payload: KgLibraryCanvasPayload) => {
+    const toCanvasId = (raw: string) =>
+      `kglib-${raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120)}`;
+    const idMap = new Map<string, string>();
+    payload.nodes.forEach((n) => idMap.set(n.id, toCanvasId(n.id)));
+
+    setCanvasNodes((prev) => {
+      const existing = new Set(prev.map((n) => n.id));
+      const newOnes: CanvasNode[] = [];
+      let i = 0;
+      for (const n of payload.nodes) {
+        const cid = idMap.get(n.id)!;
+        if (existing.has(cid)) continue;
+        existing.add(cid);
+        const col = i % 10;
+        const row = Math.floor(i / 10);
+        newOnes.push({
+          id: cid,
+          type: 'node',
+          label: n.name || n.id,
+          x: 140 + col * 110,
+          y: 140 + row * 95,
+          graphType: 'forensic',
+          refId: n.id,
+        });
+        i++;
+      }
+      return [...prev, ...newOnes];
+    });
+    setCanvasLinks((prev) => {
+      const existingLink = new Set(prev.map((l) => `${l.sourceId}|${l.targetId}|${l.label || ''}`));
+      const newLinks: CanvasLink[] = [];
+      let linkIdx = 0;
+      for (const l of payload.links) {
+        const s = idMap.get(l.source);
+        const t = idMap.get(l.target);
+        if (!s || !t) continue;
+        const key = `${s}|${t}|${l.type || ''}`;
+        if (existingLink.has(key)) continue;
+        existingLink.add(key);
+        newLinks.push({
+          id: `kglib-link-${linkIdx++}-${s}-${t}`,
+          sourceId: s,
+          targetId: t,
+          label: l.type || 'related',
+          graphType: 'forensic',
+        });
+      }
+      return [...prev, ...newLinks];
+    });
+    setActiveTab(ProjectTab.CANVAS);
+  }, []);
+
+  const pushVaultToNeo4j = useCallback(async () => {
+    const base = resolveNeo4jBridgeUrlForFetch();
+    const payload = await buildNexusVaultNeo4jPayload(documents, ragChunks, wikis, caseLogic, graphSerialized);
+    return neo4jBridgeSyncNexusVault(base, payload);
+  }, [documents, ragChunks, wikis, caseLogic, graphSerialized]);
+
+  const neo4jAutoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const neo4jPushInFlightRef = useRef(false);
+  const neo4jHealthFailNotifiedRef = useRef(false);
+
+  useEffect(() => {
+    if (!isHydratedRef.current || !isSystemReady || bootError || uploading || !autoNeo4jSync) {
+      if (neo4jAutoTimerRef.current) {
+        clearTimeout(neo4jAutoTimerRef.current);
+        neo4jAutoTimerRef.current = null;
+      }
+      return;
+    }
+
+    if (neo4jAutoTimerRef.current) clearTimeout(neo4jAutoTimerRef.current);
+    neo4jAutoTimerRef.current = setTimeout(async () => {
+      neo4jAutoTimerRef.current = null;
+      if (!isHydratedRef.current || uploading || neo4jPushInFlightRef.current) return;
+      neo4jPushInFlightRef.current = true;
+      try {
+        const base = resolveNeo4jBridgeUrlForFetch();
+        const health = await neo4jBridgeHealth(base);
+        if (!health.ok) {
+          writeNeo4jHealthSnapshot({
+            ok: false,
+            message: health.error || 'Bridge unreachable',
+            fetchBase: base,
+            at: Date.now(),
+          });
+          if (!neo4jHealthFailNotifiedRef.current) {
+            neo4jHealthFailNotifiedRef.current = true;
+            addSystemIssue(
+              `Neo4j auto-sync: bridge unreachable (${health.error || 'unknown'}). Run: NEO4J_PASSWORD=… npm run neo4j-bridge — Using: ${base}`
+            );
+          }
+          return;
+        }
+        neo4jHealthFailNotifiedRef.current = false;
+        const payload = await buildNexusVaultNeo4jPayload(documents, ragChunks, wikis, caseLogic, graphSerialized);
+        const r = await neo4jBridgeSyncNexusVault(base, payload);
+        if (!r.ok) {
+          writeNeo4jHealthSnapshot({
+            ok: false,
+            message: r.error || 'Vault sync failed',
+            neo4jUri: health.neo4jUri,
+            fetchBase: base,
+            at: Date.now(),
+          });
+          addSystemIssue(`Neo4j auto-sync failed: ${r.error || 'unknown error'}`);
+        } else {
+          writeNeo4jHealthSnapshot({
+            ok: true,
+            message: health.neo4jUri ? `Vault synced — Neo4j ${health.neo4jUri}` : 'Vault synced — bridge OK',
+            neo4jUri: health.neo4jUri,
+            fetchBase: base,
+            at: Date.now(),
+          });
+        }
+      } catch (e) {
+        addSystemIssue(`Neo4j auto-sync error: ${e instanceof Error ? e.message : String(e)}`);
+      } finally {
+        neo4jPushInFlightRef.current = false;
+      }
+    }, 50_000);
+
+    return () => {
+      if (neo4jAutoTimerRef.current) {
+        clearTimeout(neo4jAutoTimerRef.current);
+        neo4jAutoTimerRef.current = null;
+      }
+    };
+  }, [
+    autoNeo4jSync,
+    isSystemReady,
+    bootError,
+    uploading,
+    documents,
+    ragChunks,
+    wikis,
+    caseLogic,
+    graphSerialized,
+    addSystemIssue,
+  ]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -299,16 +424,25 @@ const App: React.FC = () => {
       }
       const cachedGraph = await VaultService.getProjectState<SerializedGraphState>('graph');
       if (cachedGraph) setGraphSerialized(cachedGraph);
-      const cachedSettings = await VaultService.getProjectState<{ autoGraphEnabled?: boolean; ragEnabled?: boolean; maxRagChunks?: number; autoTranslateTagalog?: boolean; showTranslationProgress?: boolean; maxTranslationChunkSize?: number }>('settings');
+      const cachedSettings = await VaultService.getProjectState<{
+        autoGraphEnabled?: boolean;
+        ragEnabled?: boolean;
+        maxRagChunks?: number;
+        autoTranslateTagalog?: boolean;
+        showTranslationProgress?: boolean;
+        maxTranslationChunkSize?: number;
+        autoNeo4jSync?: boolean;
+      }>('settings');
       if (cachedSettings?.autoGraphEnabled !== undefined) setAutoGraphEnabled(cachedSettings.autoGraphEnabled);
       if (cachedSettings?.ragEnabled !== undefined) setRagEnabled(cachedSettings.ragEnabled);
+      if (cachedSettings?.autoNeo4jSync !== undefined) setAutoNeo4jSync(!!cachedSettings.autoNeo4jSync);
       if (typeof cachedSettings?.maxRagChunks === 'number' && cachedSettings.maxRagChunks >= 3 && cachedSettings.maxRagChunks <= 15) setMaxRagChunks(cachedSettings.maxRagChunks);
       if (cachedSettings?.autoTranslateTagalog !== undefined) setAutoTranslateTagalog(cachedSettings.autoTranslateTagalog);
       if (cachedSettings?.showTranslationProgress !== undefined) setShowTranslationProgress(cachedSettings.showTranslationProgress);
       if (typeof cachedSettings?.maxTranslationChunkSize === 'number' && cachedSettings.maxTranslationChunkSize >= 1000 && cachedSettings.maxTranslationChunkSize <= 5000) setMaxTranslationChunkSize(cachedSettings.maxTranslationChunkSize);
 
-      const cachedRegistry = await VaultService.getProjectState<EntityRegistry>('entityRegistry');
-      if (cachedRegistry) setEntityRegistry(cachedRegistry);
+      const cachedRegistry = await VaultService.getEntityRegistry();
+      setEntityRegistry(cachedRegistry);
 
       setMinimizeApiCallsState(getMinimizeApiCalls());
       setApiCallsSession(getApiCallsSession());
@@ -339,6 +473,32 @@ const App: React.FC = () => {
   useEffect(() => {
     bootSystem();
   }, [bootSystem]);
+
+  /** If IndexedDB or vault I/O hangs (private mode, disk sync, corrupted DB), don’t spin forever. */
+  useEffect(() => {
+    if (isSystemReady || bootError) return;
+    const id = window.setTimeout(() => {
+      setBootError(
+        'Startup timed out (vault / IndexedDB). Try: use a normal browser window (not Private/Incognito), allow site data for localhost, close other Nexus tabs, hard-refresh (Cmd+Shift+R). If it persists: Safari → Settings → Advanced → enable "Show Develop menu" → Develop → Empty Caches; or use Chrome. Projects on iCloud Drive can stall—copy the folder to ~/Projects and run npm run dev there. Open DevTools (F12) → Console and note any red errors.'
+      );
+    }, 30000);
+    return () => window.clearTimeout(id);
+  }, [isSystemReady, bootError]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('nexus_active_tab', activeTab);
+    } catch {
+      /* ignore */
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (!isSystemReady) return;
+    if (!selectedDoc && activeTab === ProjectTab.READER) {
+      setActiveTab(ProjectTab.LIBRARY);
+    }
+  }, [isSystemReady, selectedDoc, activeTab]);
 
   // Single-instance: detect other tabs at same origin to avoid LM Studio / vault issues
   useEffect(() => {
@@ -395,7 +555,15 @@ const App: React.FC = () => {
           VaultService.saveProjectState("bounties", bounties),
           VaultService.saveProjectState("wikis", wikis),
           VaultService.saveProjectState("ragChunks", ragChunks),
-          VaultService.saveProjectState("settings", { autoGraphEnabled, ragEnabled, maxRagChunks, autoTranslateTagalog, showTranslationProgress, maxTranslationChunkSize }),
+          VaultService.saveProjectState("settings", {
+            autoGraphEnabled,
+            ragEnabled,
+            maxRagChunks,
+            autoTranslateTagalog,
+            showTranslationProgress,
+            maxTranslationChunkSize,
+            autoNeo4jSync,
+          }),
           graphSerialized ? VaultService.saveProjectState("graph", graphSerialized) : Promise.resolve(),
           documents.length > 0 ? VaultService.saveDocumentsBatch(documents) : Promise.resolve()
         ]);
@@ -413,13 +581,13 @@ const App: React.FC = () => {
 
     const timer = setTimeout(syncToVault, 800); // Persist sooner so refresh/reopen in same instance keeps changes
     return () => clearTimeout(timer);
-  }, [documents, selectedDoc, caseLogic, isDarkMode, canvasNodes, canvasLinks, ragChunks, isSystemReady, uploading, bounties, wikis, bootError, graphSerialized, autoGraphEnabled, ragEnabled, maxRagChunks, autoTranslateTagalog, showTranslationProgress, maxTranslationChunkSize]);
+  }, [documents, selectedDoc, caseLogic, isDarkMode, canvasNodes, canvasLinks, ragChunks, isSystemReady, uploading, bounties, wikis, bootError, graphSerialized, autoGraphEnabled, ragEnabled, maxRagChunks, autoTranslateTagalog, showTranslationProgress, maxTranslationChunkSize, autoNeo4jSync]);
 
-  const handleUpdateDoc = async (updatedDoc: DocumentData) => {
+  const handleUpdateDoc = useCallback(async (updatedDoc: DocumentData) => {
     setDocuments(prev => prev.map(d => d.id === updatedDoc.id ? updatedDoc : d));
-    if (selectedDoc?.id === updatedDoc.id) setSelectedDoc(updatedDoc);
+    setSelectedDoc(prev => (prev?.id === updatedDoc.id ? updatedDoc : prev));
     if (isHydratedRef.current) await VaultService.saveDocument(updatedDoc);
-  };
+  }, []);
 
   const processSingleDoc = useCallback(async (docId: string) => {
     const doc = documentsRef.current.find(d => d.id === docId);
@@ -464,7 +632,12 @@ const App: React.FC = () => {
       const localMeta = GeminiService.performLocalHeuristicAnalysis(text);
       const extractedAuthorPublisher = GeminiService.extractAuthorAndPublisher(text);
       const registry = await VaultService.getEntityRegistry();
-      const merged = mergeEntitiesIntoManualSignals(doc.manualSignals || [], localMeta.entities || []);
+      const pinnedSkip = new Set(Object.keys(registry));
+      const { signalKeys: suppressSignals } = suppressionSetsFromDoc(doc);
+      const merged = mergeEntitiesIntoManualSignals(doc.manualSignals || [], localMeta.entities || [], {
+        skipIfPinnedKey: pinnedSkip,
+        suppressEntityKeys: suppressSignals,
+      });
       const manualSignals = applyEntityRegistryToSignals(merged, registry);
       const detectedAuthor = extractedAuthorPublisher.author?.trim() || undefined;
       const detectedPublisher = extractedAuthorPublisher.publisher?.trim() || undefined;
@@ -513,12 +686,12 @@ const App: React.FC = () => {
     processSingleDocRef.current(docId);
   }, []);
 
-  const handleBatchProcess = async () => {
-    const pending = documents.filter(d => d.status === 'pending');
+  const handleBatchProcess = useCallback(async () => {
+    const pending = documentsRef.current.filter(d => d.status === 'pending');
     if (pending.length === 0) return;
     setUploading(true);
     setStatusMessage(`Mobilizing Intelligence Workers...`);
-    
+
     pending.forEach(doc => {
       if (!processingQueueRef.current.includes(doc.id)) {
         processingQueueRef.current.push(doc.id);
@@ -527,12 +700,12 @@ const App: React.FC = () => {
 
     for (let i = 0; i < 2; i++) {
       const nextId = processingQueueRef.current.shift();
-      if (nextId) processSingleDoc(nextId);
+      if (nextId) processSingleDocRef.current(nextId);
     }
-    
+
     setUploading(false);
     setStatusMessage('');
-  };
+  }, []);
 
   const handleReEmbedVault = useCallback(async () => {
     const docs = documentsRef.current;
@@ -598,25 +771,37 @@ const App: React.FC = () => {
       const analysis = GeminiService.performLocalNer(latestDoc.title, textForNer);
       const seen = new Set<string>();
       const combinedEntities: { name: string; type: string }[] = [];
+      const { signalKeys, locationKeys, timelineKeys } = suppressionSetsFromDoc(latestDoc);
       for (const e of [...transformerEntities, ...(analysis.entities || [])]) {
-        const key = `${e.type}|${e.name.trim().toLowerCase()}`;
-        if (!e.name.trim() || seen.has(key)) continue;
-        seen.add(key);
-        combinedEntities.push({ name: e.name.trim(), type: e.type });
+        const name = e.name.trim();
+        if (!name) continue;
+        const pairKey = entityPairSuppressionKey(e);
+        if (seen.has(pairKey)) continue;
+        if (signalKeys.has(pairKey)) continue;
+        seen.add(pairKey);
+        combinedEntities.push({ name, type: e.type });
       }
       let locations = analysis.locations || [];
       if (locations.length > 0) {
         const geocoded = await GeminiService.geocodeLocations(locations.map((l: { name: string }) => l.name));
         locations = geocoded.length > 0 ? geocoded : locations;
       }
-      const timeline = (analysis.timeline || []).map((e: any, i: number) => ({
-        id: e.id || `ner-${Date.now()}-${i}`,
-        date: e.date || '',
-        event: e.event || '',
-        isAiGenerated: false
-      }));
+      locations = filterLocationsWithSuppressions(locations, locationKeys);
+      const timeline = filterTimelineWithSuppressions(
+        (analysis.timeline || []).map((e: any, i: number) => ({
+          id: e.id || `ner-${Date.now()}-${i}`,
+          date: e.date || '',
+          event: e.event || '',
+          isAiGenerated: false
+        })),
+        timelineKeys
+      );
       const registry = await VaultService.getEntityRegistry();
-      const merged = mergeEntitiesIntoManualSignals(latestDoc.manualSignals || [], combinedEntities);
+      const pinnedSkip = new Set(Object.keys(registry));
+      const merged = mergeEntitiesIntoManualSignals(latestDoc.manualSignals || [], combinedEntities, {
+        skipIfPinnedKey: pinnedSkip,
+        suppressEntityKeys: signalKeys,
+      });
       const manualSignals = applyEntityRegistryToSignals(merged, registry);
       const detectedAuthor = typeof analysis.author === 'string' && analysis.author.trim() ? analysis.author.trim() : undefined;
       const detectedPublisher = typeof analysis.publisher === 'string' && analysis.publisher.trim() ? analysis.publisher.trim() : undefined;
@@ -838,14 +1023,25 @@ const App: React.FC = () => {
           }
         }
       }
-      const timeline = (analysis.timeline || []).map((e: any, i: number) => ({
-        id: e.id || `ai-${Date.now()}-${i}`,
-        date: e.date || '',
-        event: e.event || '',
-        isAiGenerated: true
-      }));
+      const { signalKeys: runAiSignalKeys, locationKeys: runAiLocKeys, timelineKeys: runAiTimeKeys } =
+        suppressionSetsFromDoc(doc);
+      const entitiesFiltered = filterEntitiesWithSuppressions(analysis.entities || [], runAiSignalKeys);
+      const locationsFiltered = filterLocationsWithSuppressions(analysis.locations || [], runAiLocKeys);
+      const timeline = filterTimelineWithSuppressions(
+        (analysis.timeline || []).map((e: any, i: number) => ({
+          id: e.id || `ai-${Date.now()}-${i}`,
+          date: e.date || '',
+          event: e.event || '',
+          isAiGenerated: true
+        })),
+        runAiTimeKeys
+      );
       const registry = await VaultService.getEntityRegistry();
-      const merged = mergeEntitiesIntoManualSignals(doc.manualSignals || [], analysis.entities || []);
+      const pinnedSkip = new Set(Object.keys(registry));
+      const merged = mergeEntitiesIntoManualSignals(doc.manualSignals || [], entitiesFiltered, {
+        skipIfPinnedKey: pinnedSkip,
+        suppressEntityKeys: runAiSignalKeys,
+      });
       const manualSignals = applyEntityRegistryToSignals(merged, registry);
       const detectedAuthor = typeof analysis.author === 'string' && analysis.author.trim() ? analysis.author.trim() : undefined;
       const detectedPublisher = typeof analysis.publisher === 'string' && analysis.publisher.trim() ? analysis.publisher.trim() : undefined;
@@ -857,8 +1053,8 @@ const App: React.FC = () => {
         textContent: analysis.full_ocr_text ?? doc.textContent,
         aiContext: analysis.ai_context ?? '',
         docCategory: analysis.doc_type || 'Forensic Unit',
-        entities: analysis.entities || [],
-        locations: analysis.locations || [],
+        entities: entitiesFiltered,
+        locations: locationsFiltered,
         timeline,
         hotWords: analysis.hotWords || [],
         manualSignals,
@@ -955,6 +1151,28 @@ const App: React.FC = () => {
       handleDeepScan(doc);
     }
   }, [runOcr, handleDeepScan]);
+
+  const handleLibraryOpenDoc = useCallback((doc: DocumentData) => {
+    const latest = documentsRef.current.find(d => d.id === doc.id) ?? doc;
+    setSelectedDoc(latest);
+    setActiveTab(ProjectTab.READER);
+  }, []);
+
+  const handleLibraryExportVault = useCallback(() => {
+    VaultService.exportVault().then(data => {
+      const blob = new Blob([data], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `nexus-export.json`;
+      link.click();
+    });
+  }, []);
+
+  const triggerFileInput = useCallback(() => fileInputRef.current?.click(), []);
+  const triggerFolderInput = useCallback(() => folderInputRef.current?.click(), []);
+  const triggerImportInput = useCallback(() => importInputRef.current?.click(), []);
+  const noopLibrary = useCallback(() => {}, []);
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -1252,26 +1470,23 @@ const App: React.FC = () => {
 
         <div className="flex-1 flex flex-col min-h-0 relative overflow-hidden">
           {activeTab === ProjectTab.KNOWLEDGE_GRAPH && (
-            <KgLibraryView isDarkMode={isDarkMode} />
+            <KgLibraryView
+              isDarkMode={isDarkMode}
+              onImportToCanvas={importKgLibraryToCanvas}
+              onOpenSettings={() => setActiveTab(ProjectTab.SETTINGS)}
+            />
           )}
           {activeTab === ProjectTab.LIBRARY && (
             <LibraryView 
               documents={documents} 
-              onSelect={(doc) => { const latest = documents.find(d => d.id === doc.id) || doc; setSelectedDoc(latest); setActiveTab(ProjectTab.READER); }} 
-              onRead={(doc) => { const latest = documents.find(d => d.id === doc.id) || doc; setSelectedDoc(latest); setActiveTab(ProjectTab.READER); }} 
-              onUpload={() => fileInputRef.current?.click()} 
-              onFolderUpload={() => folderInputRef.current?.click()} 
-              onRestore={() => {}} 
-              onExport={() => VaultService.exportVault().then(data => {
-                const blob = new Blob([data], { type: 'application/json' });
-                const url = URL.createObjectURL(blob);
-                const link = document.createElement('a');
-                link.href = url;
-                link.download = `nexus-export.json`;
-                link.click();
-              })} 
-              onExportCSV={() => {}} 
-              onImport={() => importInputRef.current?.click()} 
+              onSelect={handleLibraryOpenDoc}
+              onRead={handleLibraryOpenDoc}
+              onUpload={triggerFileInput}
+              onFolderUpload={triggerFolderInput}
+              onRestore={noopLibrary}
+              onExport={handleLibraryExportVault}
+              onExportCSV={noopLibrary}
+              onImport={triggerImportInput}
               onUpdateDoc={handleUpdateDoc} 
               onInitialize={runOcr} 
               onDeepScan={handleDeepScan}
@@ -1286,8 +1501,7 @@ const App: React.FC = () => {
               isDarkMode={isDarkMode} 
               vaultDetected={documents.length > 0} 
               suppressedCount={0}
-              scrollTop={libraryScrollTop}
-              onScrollChange={setLibraryScrollTop}
+              libraryScrollTopRef={libraryScrollTopRef}
             />
           )}
           {activeTab === ProjectTab.READER && (
@@ -1297,6 +1511,10 @@ const App: React.FC = () => {
               onUpdateDoc={handleUpdateDoc}
               onRunOcr={runOcr}
               onDeepScan={handleDeepScan}
+              onFullPipeline={handleFullPipeline}
+              nlpRunningDocId={nlpRunningDocId}
+              runAiRunningDocId={runAiRunningDocId}
+              runAiProgress={runAiProgress}
               isDarkMode={isDarkMode}
               setWikis={setWikis}
               wikis={wikis}
@@ -1323,7 +1541,7 @@ const App: React.FC = () => {
           {activeTab === ProjectTab.LOCATIONS && <LocationsView documents={documents} isDarkMode={isDarkMode} />}
           {activeTab === ProjectTab.TIMELINE && <TimelineView documents={documents} onUpdateDoc={handleUpdateDoc} isDarkMode={isDarkMode} />}
           {activeTab === ProjectTab.CANVAS && <ForensicCanvas documents={documents} nodes={canvasNodes} setNodes={setCanvasNodes} links={canvasLinks} setLinks={setCanvasLinks} isDarkMode={isDarkMode} graphSerialized={graphSerialized} onGraphChange={setGraphSerialized} wikis={wikis} onBuildGraph={() => { const next = buildGraph(documentsRef.current, wikisRef.current, graphSerializedRef.current); setGraphSerialized(next); }} autoGraphEnabled={autoGraphEnabled} />}
-          {activeTab === ProjectTab.SETTINGS && <SettingsView onExport={() => {}} onImport={() => importInputRef.current?.click()} onClearVault={handleClearVault} onSelectKey={() => window.aistudio?.openSelectKey().then(checkKeyStatus)} hasApiKey={hasApiKey} isDarkMode={isDarkMode} toggleDarkMode={() => setIsDarkMode(!isDarkMode)} onForceMirrorSync={bootSystem} systemIssues={systemIssues} onClearSystemIssues={() => setSystemIssues([])} autoGraphEnabled={autoGraphEnabled} setAutoGraphEnabled={setAutoGraphEnabled} ragEnabled={ragEnabled} setRagEnabled={setRagEnabled} maxRagChunks={maxRagChunks} setMaxRagChunks={setMaxRagChunks} onReEmbedVault={handleReEmbedVault} onRagDebugQuery={async (q) => retrieve(q, maxRagChunks)} autoTranslateTagalog={autoTranslateTagalog} setAutoTranslateTagalog={setAutoTranslateTagalog} showTranslationProgress={showTranslationProgress} setShowTranslationProgress={setShowTranslationProgress} maxTranslationChunkSize={maxTranslationChunkSize} setMaxTranslationChunkSize={setMaxTranslationChunkSize} minimizeApiCalls={minimizeApiCalls} setMinimizeApiCalls={setMinimizeApiCalls} deepAiScanEnabled={deepAiScanEnabled} setDeepAiScanEnabled={setDeepAiScan} apiCallsSession={apiCallsSession} onResetApiCallsSession={() => { resetApiCallsSession(); setApiCallsSession(0); }} />}
+          {activeTab === ProjectTab.SETTINGS && <SettingsView onExport={() => {}} onImport={() => importInputRef.current?.click()} onClearVault={handleClearVault} onSelectKey={() => window.aistudio?.openSelectKey().then(checkKeyStatus)} hasApiKey={hasApiKey} isDarkMode={isDarkMode} toggleDarkMode={() => setIsDarkMode(!isDarkMode)} onForceMirrorSync={bootSystem} systemIssues={systemIssues} onClearSystemIssues={() => setSystemIssues([])} autoGraphEnabled={autoGraphEnabled} setAutoGraphEnabled={setAutoGraphEnabled} ragEnabled={ragEnabled} setRagEnabled={setRagEnabled} maxRagChunks={maxRagChunks} setMaxRagChunks={setMaxRagChunks} onReEmbedVault={handleReEmbedVault} onRagDebugQuery={async (q) => retrieve(q, maxRagChunks)} autoTranslateTagalog={autoTranslateTagalog} setAutoTranslateTagalog={setAutoTranslateTagalog} showTranslationProgress={showTranslationProgress} setShowTranslationProgress={setShowTranslationProgress} maxTranslationChunkSize={maxTranslationChunkSize} setMaxTranslationChunkSize={setMaxTranslationChunkSize} minimizeApiCalls={minimizeApiCalls} setMinimizeApiCalls={setMinimizeApiCalls} deepAiScanEnabled={deepAiScanEnabled} setDeepAiScanEnabled={setDeepAiScan} apiCallsSession={apiCallsSession} onResetApiCallsSession={() => { resetApiCallsSession(); setApiCallsSession(0); }} onPushVaultToNeo4j={pushVaultToNeo4j} autoNeo4jSync={autoNeo4jSync} setAutoNeo4jSync={setAutoNeo4jSync} />}
         </div>
       </main>
     </div>

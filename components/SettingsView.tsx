@@ -5,20 +5,56 @@ import {
   ShieldAlert, Database, Cpu, Key,
   Moon, Sun, ExternalLink, History,
   ShieldCheck, HeartPulse, ListChecks, Activity,
-  CheckCircle2, ImageIcon, Monitor, Zap, Globe, Mic, Search,
-  AlertTriangle, Archive, RefreshCw, Layers, Server, Info, FileText, Terminal, BookMarked, Bug, Languages, Shield, Info as InfoIcon
+  CheckCircle2, ImageIcon, Monitor, Zap, Globe, Mic, Search, Network,
+  AlertTriangle, Archive, RefreshCw, Layers, Server, Info, FileText, Terminal, BookMarked, Bug, Languages, Shield, Info as InfoIcon,
+  HardDrive
 } from 'lucide-react';
-import type { RagRetrieveResult } from '../services/RagService';
+import type { RagRetrieveResult, RagXenovaConnectionSnapshot } from '../services/RagService';
+import {
+  getRagXenovaConnectionSnapshot,
+  probeRagXenovaEmbedder,
+  resetRagEmbedder,
+} from '../services/RagService';
 import { resetApiCallsSession } from '../utils/llmCacheUtils';
 import CHEATSHEET_RAW from '../CHEATSHEET.md?raw';
 import { VaultService } from '../services/vaultService';
 import { ollamaAvailable, ollamaListModels, getLLMProvider, getOllamaModel, LLM_PROVIDER_KEY, OLLAMA_MODEL_KEY, type LLMProvider, type OllamaModel } from '../services/ollamaService';
 import { getNexusLocalApiUrl, setNexusLocalApiUrl, NEXUS_LOCAL_API_URL_KEY, NEXUS_LOCAL_API_URL_DEFAULT } from '../services/nexusLocalApi';
 import { checkLmStudioConnection } from '../services/lmStudioService';
+import {
+  LS_XENOVA_ALLOW_REMOTE,
+  LS_XENOVA_LOCAL_MODEL_PATH,
+  LS_XENOVA_MODEL_FILE_NAME,
+  getEffectiveAllowRemoteModels,
+  getEffectiveLocalModelPath,
+  getEffectiveModelFileName,
+  clearXenovaLocalStorageOverrides,
+} from '../services/transformersEnvSetup';
+import { resetTransformersNerPipeline } from '../services/transformersNerService';
+import { resetTranslationPipeline } from '../services/TranslationService';
+import {
+  LS_RAG_EMBED_BACKEND,
+  LS_RAG_LMSTUDIO_EMBED_MODEL,
+  getRagEmbeddingBackend,
+  getRagLmStudioEmbedModelId,
+  type RagEmbeddingBackend,
+} from '../services/ragEmbeddingConfig';
 import { setGrokApiKeyInStorage, getGrokApiKeyFromStorage } from '../services/GrokService';
 import { setKimiApiKeyInStorage, getKimiApiKeyFromStorage } from '../services/KimiService';
 import { setClaudeApiKeyInStorage, getClaudeApiKeyFromStorage } from '../services/ClaudeService';
 import CostEstimator from './CostEstimator';
+import {
+  getNeo4jBridgeUrlSaved,
+  resolveNeo4jBridgeUrlForFetch,
+  setNeo4jBridgeUrl,
+  getNeo4jBridgeApiKey,
+  setNeo4jBridgeApiKey,
+  neo4jBridgeHealth,
+  writeNeo4jHealthSnapshot,
+  readNeo4jHealthSnapshot,
+  formatNeo4jHealthSnapshotMessage,
+  getInitialNeo4jHealthUi,
+} from '../services/neo4jBridgeService';
 
 export { getLLMProvider, getOllamaModel, type LLMProvider };
 export { NEXUS_LOCAL_API_URL_KEY, NEXUS_LOCAL_API_URL_DEFAULT, getNexusLocalApiUrl, setNexusLocalApiUrl };
@@ -56,6 +92,10 @@ interface Props {
   setDeepAiScanEnabled?: (v: boolean) => void;
   apiCallsSession?: number;
   onResetApiCallsSession?: () => void;
+  /** Push full vault (docs, RAG, graph, wikis, …) to Neo4j via local bridge */
+  onPushVaultToNeo4j?: () => Promise<{ ok: boolean; error?: string; counts?: Record<string, number> }>;
+  autoNeo4jSync?: boolean;
+  setAutoNeo4jSync?: (v: boolean) => void;
 }
 
 const SettingsView: React.FC<Props> = ({ 
@@ -66,13 +106,24 @@ const SettingsView: React.FC<Props> = ({
   autoTranslateTagalog = false, setAutoTranslateTagalog, showTranslationProgress = true, setShowTranslationProgress,
   maxTranslationChunkSize = 2500, setMaxTranslationChunkSize,
   minimizeApiCalls = true, setMinimizeApiCalls, deepAiScanEnabled = false, setDeepAiScanEnabled,
-  apiCallsSession = 0, onResetApiCallsSession
+  apiCallsSession = 0, onResetApiCallsSession, onPushVaultToNeo4j,
+  autoNeo4jSync = false, setAutoNeo4jSync
 }) => {
   const [persistenceHealth, setPersistenceHealth] = useState<any>(null);
   const [ragEmbedding, setRagEmbedding] = useState(false);
   const [ragDebugQuery, setRagDebugQuery] = useState('');
   const [ragDebugResult, setRagDebugResult] = useState<RagRetrieveResult | null>(null);
   const [ragDebugLoading, setRagDebugLoading] = useState(false);
+  const [neo4jBridgeUrl, setNeo4jBridgeUrlState] = useState(() => getNeo4jBridgeUrlSaved());
+  const [neo4jBridgeApiKey, setNeo4jBridgeApiKeyState] = useState(() => getNeo4jBridgeApiKey());
+  const [neo4jBridgeSaved, setNeo4jBridgeSaved] = useState(false);
+  const [neo4jHealthStatus, setNeo4jHealthStatus] = useState<'idle' | 'checking' | 'ok' | 'error'>(() => {
+    const init = getInitialNeo4jHealthUi();
+    return init.status === 'idle' ? 'idle' : init.status;
+  });
+  const [neo4jHealthMsg, setNeo4jHealthMsg] = useState(() => getInitialNeo4jHealthUi().msg);
+  const [neo4jVaultSyncing, setNeo4jVaultSyncing] = useState(false);
+  const [neo4jVaultSyncMsg, setNeo4jVaultSyncMsg] = useState<string | null>(null);
   const [llmProvider, setLlmProvider] = useState<LLMProvider>(() => getLLMProvider());
   const [ollamaModel, setOllamaModel] = useState<string>(() => getOllamaModel());
   const [ollamaModels, setOllamaModels] = useState<OllamaModel[]>([]);
@@ -87,8 +138,49 @@ const SettingsView: React.FC<Props> = ({
   const [claudeApiKey, setClaudeApiKey] = useState<string>(() => getClaudeApiKeyFromStorage() || '');
   const [openProviderGuide, setOpenProviderGuide] = useState<'grok' | 'kimi' | 'claude' | null>(null);
 
+  const [xenovaLocalOnly, setXenovaLocalOnly] = useState(() => !getEffectiveAllowRemoteModels());
+  const [xenovaModelBaseUrl, setXenovaModelBaseUrl] = useState(() => {
+    try {
+      const ls = localStorage.getItem(LS_XENOVA_LOCAL_MODEL_PATH)?.trim();
+      if (ls) return ls.replace(/\/+$/, '');
+    } catch { /* ignore */ }
+    return getEffectiveLocalModelPath().replace(/\/+$/, '') || '/models';
+  });
+  const [xenovaOnnxFile, setXenovaOnnxFile] = useState(() => getEffectiveModelFileName() || '');
+  const [xenovaSettingsHint, setXenovaSettingsHint] = useState<string | null>(null);
+
+  const [ragXenovaSnap, setRagXenovaSnap] = useState<RagXenovaConnectionSnapshot>(() => getRagXenovaConnectionSnapshot());
+  const [ragIndexedChunks, setRagIndexedChunks] = useState<number | null>(null);
+  const [ragProbeLoading, setRagProbeLoading] = useState(false);
+  const [ragProbeMessage, setRagProbeMessage] = useState<string | null>(null);
+  const [ragEmbedBackend, setRagEmbedBackend] = useState<RagEmbeddingBackend>(() => getRagEmbeddingBackend());
+  const [ragLmStudioEmbedModelDraft, setRagLmStudioEmbedModelDraft] = useState(() => getRagLmStudioEmbedModelId());
+
+  const refreshRagXenovaStatus = async () => {
+    setRagEmbedBackend(getRagEmbeddingBackend());
+    setRagLmStudioEmbedModelDraft(getRagLmStudioEmbedModelId());
+    setRagXenovaSnap(getRagXenovaConnectionSnapshot());
+    try {
+      const chunks = await VaultService.getRagChunks();
+      setRagIndexedChunks(chunks.length);
+    } catch {
+      setRagIndexedChunks(null);
+    }
+  };
+
+  const flushXenovaPipelines = () => {
+    resetRagEmbedder();
+    resetTransformersNerPipeline();
+    resetTranslationPipeline();
+    void refreshRagXenovaStatus();
+  };
+
   useEffect(() => {
     setPersistenceHealth(VaultService.getPersistenceHealth());
+  }, []);
+
+  useEffect(() => {
+    void refreshRagXenovaStatus();
   }, []);
 
   const checkLmStudio = async () => {
@@ -161,6 +253,7 @@ const SettingsView: React.FC<Props> = ({
     { title: "Timeline", desc: "Chronology ledger of all events from documents, sorted by date", icon: <History size={14} /> },
     { title: "Intelligence Wiki", desc: "Subject profiles (people, entities, authors, publishers); blank profiles on add", icon: <Globe size={14} /> },
     { title: "Analytics", desc: "Subject pie chart (people, entities, authors, publishers) and keyword density", icon: <Activity size={14} /> },
+    { title: "Graph library", desc: "Spreadsheet-style browse of kg_extractor JSON or Neo4j (local bridge); open selections on the Canvas", icon: <Network size={14} /> },
     { title: "Forensic Canvas", desc: "Knowledge graph (entities + relations) and relationship mapping with intelligence bank", icon: <Layers size={14} /> },
     { title: "Web Research", desc: "Search grounding and intel report export", icon: <Search size={14} /> },
     { title: "Geo-Spatial", desc: "Location intel with Google Maps grounding (optional)", icon: <Globe size={14} /> },
@@ -281,6 +374,191 @@ const SettingsView: React.FC<Props> = ({
              </section>
            )}
 
+           {/* Neo4j bridge (Graph library tab) */}
+           <section className={`p-6 rounded-2xl border-2 ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
+             <h3 className="text-xs font-black uppercase tracking-widest text-cyan-600 dark:text-cyan-400 flex items-center gap-2 mb-3">
+               <Network size={18} /> Neo4j bridge (Graph library)
+             </h3>
+             <p className="text-[10px] text-slate-500 mb-4">
+               The browser cannot speak Bolt directly. Run <code className="font-mono bg-slate-800/50 px-1 rounded">NEO4J_PASSWORD=… npm run neo4j-bridge</code> on this machine (Neo4j must be running). <strong>Dev:</strong> if the URL is empty or <code className="font-mono">127.0.0.1:4747</code>, requests automatically use the Vite proxy <code className="font-mono">/neo4j-bridge</code> (fixes “Failed to fetch”). Connection status is saved and shown here after you test or after auto-sync. Optional API key if <code className="font-mono">NEO4J_BRIDGE_API_KEY</code> is set on the bridge.
+             </p>
+             <div className="flex flex-col sm:flex-row flex-wrap gap-4">
+               <div className="flex-1 min-w-[220px]">
+                 <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Bridge base URL</label>
+                 <input
+                   type="text"
+                   value={neo4jBridgeUrl}
+                   onChange={(e) => setNeo4jBridgeUrlState(e.target.value)}
+                   placeholder="Empty = dev proxy (/neo4j-bridge) or http://127.0.0.1:4747"
+                   className={`w-full py-2.5 px-3 rounded-lg text-sm font-medium border-2 ${isDarkMode ? 'bg-slate-950 border-slate-600 text-white' : 'bg-white border-slate-300 text-slate-900'}`}
+                 />
+               </div>
+               <div className="flex-1 min-w-[200px]">
+                 <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">API key (optional)</label>
+                 <input
+                   type="password"
+                   autoComplete="off"
+                   value={neo4jBridgeApiKey}
+                   onChange={(e) => setNeo4jBridgeApiKeyState(e.target.value)}
+                   placeholder="If NEO4J_BRIDGE_API_KEY is set on bridge"
+                   className={`w-full py-2.5 px-3 rounded-lg text-sm font-medium border-2 ${isDarkMode ? 'bg-slate-950 border-slate-600 text-white' : 'bg-white border-slate-300 text-slate-900'}`}
+                 />
+               </div>
+             </div>
+             <div className="flex flex-wrap items-center gap-3 mt-4">
+               <button
+                 type="button"
+                 onClick={() => {
+                   setNeo4jBridgeUrl(neo4jBridgeUrl.trim());
+                   setNeo4jBridgeApiKey(neo4jBridgeApiKey.trim());
+                   setNeo4jBridgeSaved(true);
+                   setTimeout(() => setNeo4jBridgeSaved(false), 2000);
+                 }}
+                 className="py-2.5 px-5 rounded-lg bg-cyan-600 text-white text-[10px] font-black uppercase tracking-widest hover:bg-cyan-500"
+               >
+                 Save bridge settings
+               </button>
+               <button
+                 type="button"
+                 disabled={neo4jHealthStatus === 'checking'}
+                 onClick={async () => {
+                   setNeo4jHealthStatus('checking');
+                   setNeo4jHealthMsg('Checking…');
+                   const fetchBase = resolveNeo4jBridgeUrlForFetch(neo4jBridgeUrl);
+                   const r = await neo4jBridgeHealth(fetchBase);
+                   const message = r.ok
+                     ? r.neo4jUri
+                       ? `Connected — Neo4j ${r.neo4jUri}`
+                       : 'Bridge OK'
+                     : r.error || 'Failed';
+                   writeNeo4jHealthSnapshot({
+                     ok: r.ok,
+                     message,
+                     neo4jUri: r.neo4jUri,
+                     fetchBase,
+                     at: Date.now(),
+                   });
+                   const snap = readNeo4jHealthSnapshot();
+                   setNeo4jHealthStatus(r.ok ? 'ok' : 'error');
+                   setNeo4jHealthMsg(snap ? formatNeo4jHealthSnapshotMessage(snap) : message);
+                 }}
+                 className="py-2.5 px-5 rounded-lg border-2 border-cyan-600 text-cyan-600 dark:text-cyan-400 text-[10px] font-black uppercase disabled:opacity-50"
+               >
+                 {neo4jHealthStatus === 'checking' ? 'Testing…' : 'Test connection'}
+               </button>
+               {neo4jBridgeSaved && <span className="text-[9px] font-black text-emerald-600 dark:text-emerald-400">Saved</span>}
+             </div>
+             {(neo4jHealthStatus !== 'idle' || neo4jHealthMsg) && (
+               <div
+                 className={`mt-3 p-3 rounded-xl border text-[10px] font-medium ${
+                   neo4jHealthStatus === 'checking'
+                     ? isDarkMode
+                       ? 'bg-slate-900/80 border-slate-600 text-slate-300'
+                       : 'bg-slate-100 border-slate-300 text-slate-700'
+                     : neo4jHealthStatus === 'ok'
+                       ? isDarkMode
+                         ? 'bg-emerald-950/40 border-emerald-600/40 text-emerald-300'
+                         : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                       : isDarkMode
+                         ? 'bg-rose-950/30 border-rose-600/40 text-rose-300'
+                         : 'bg-rose-50 border-rose-200 text-rose-800'
+                 }`}
+               >
+                 <span className="font-black uppercase tracking-widest block mb-1 opacity-80">Neo4j bridge status</span>
+                 {neo4jHealthMsg || (neo4jHealthStatus === 'idle' ? 'Not checked yet — click Test connection.' : '')}
+               </div>
+             )}
+             {onPushVaultToNeo4j && (
+               <div className="mt-6 pt-4 border-t border-cyan-500/25">
+                 <h4 className="text-[10px] font-black uppercase tracking-widest text-cyan-600 dark:text-cyan-400 mb-2">
+                   Vault → Neo4j (internal DB mirror)
+                 </h4>
+                 <p className="text-[10px] text-slate-500 mb-3">
+                   Sends documents (excerpts + summaries), Case Logic curated RAG, embedded RAG chunks from IndexedDB, Intelligence Wikis, manual signals, intel bits, case notes, and the knowledge graph (<code className="font-mono">GraphNode</code> / <code className="font-mono">GRAPH_REL</code>) to Neo4j. Labels include{' '}
+                   <code className="font-mono text-[9px]">NexusDocument</code>,{' '}
+                   <code className="font-mono text-[9px]">NexusRagEntry</code>,{' '}
+                   <code className="font-mono text-[9px]">NexusVectorChunk</code>,{' '}
+                   <code className="font-mono text-[9px]">NexusWiki</code>, etc. Re-run anytime; rows are merged by id.
+                 </p>
+                 <button
+                   type="button"
+                   disabled={neo4jVaultSyncing}
+                   onClick={async () => {
+                     setNeo4jVaultSyncMsg(null);
+                     setNeo4jVaultSyncing(true);
+                     try {
+                       const r = await onPushVaultToNeo4j();
+                       const fb = resolveNeo4jBridgeUrlForFetch(neo4jBridgeUrl);
+                       if (r.ok && r.counts) {
+                         setNeo4jVaultSyncMsg(
+                           `OK — ${Object.entries(r.counts)
+                             .map(([k, v]) => `${k}: ${v}`)
+                             .join(' · ')}`
+                         );
+                         writeNeo4jHealthSnapshot({
+                           ok: true,
+                           message: 'Vault push completed',
+                           fetchBase: fb,
+                           at: Date.now(),
+                         });
+                         const snap = readNeo4jHealthSnapshot();
+                         if (snap) {
+                           setNeo4jHealthStatus('ok');
+                           setNeo4jHealthMsg(formatNeo4jHealthSnapshotMessage(snap));
+                         }
+                       } else {
+                         setNeo4jVaultSyncMsg(r.error || 'Sync failed');
+                         writeNeo4jHealthSnapshot({
+                           ok: false,
+                           message: r.error || 'Vault push failed',
+                           fetchBase: fb,
+                           at: Date.now(),
+                         });
+                         const snap = readNeo4jHealthSnapshot();
+                         if (snap) {
+                           setNeo4jHealthStatus('error');
+                           setNeo4jHealthMsg(formatNeo4jHealthSnapshotMessage(snap));
+                         }
+                       }
+                     } catch (e) {
+                       setNeo4jVaultSyncMsg(e instanceof Error ? e.message : String(e));
+                     } finally {
+                       setNeo4jVaultSyncing(false);
+                     }
+                   }}
+                   className="py-2.5 px-5 rounded-lg bg-teal-600 text-white text-[10px] font-black uppercase tracking-widest hover:bg-teal-500 disabled:opacity-50"
+                 >
+                   {neo4jVaultSyncing ? 'Pushing vault…' : 'Push vault + RAG to Neo4j'}
+                 </button>
+                 {neo4jVaultSyncMsg && (
+                   <p
+                     className={`text-[10px] mt-3 font-mono break-all ${neo4jVaultSyncMsg.startsWith('OK') ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}
+                   >
+                     {neo4jVaultSyncMsg}
+                   </p>
+                 )}
+                 {setAutoNeo4jSync && (
+                   <label className="flex items-start gap-3 cursor-pointer mt-5 pt-4 border-t border-cyan-500/20">
+                     <input
+                       type="checkbox"
+                       className="w-5 h-5 mt-0.5 rounded border-2 border-cyan-500 text-cyan-600 focus:ring-cyan-500 shrink-0"
+                       checked={autoNeo4jSync}
+                       onChange={(e) => setAutoNeo4jSync(e.target.checked)}
+                     />
+                     <span>
+                       <span className={`text-sm font-bold block ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
+                         Automatically sync vault to Neo4j
+                       </span>
+                       <span className="text-[10px] text-slate-500 block mt-1">
+                         About 50 seconds after you stop changing documents, RAG, wikis, case logic, or the knowledge graph, Nexus pushes the full vault mirror (same as the button above). Requires the bridge running; failures appear under <strong>System issues</strong>. Turn off if you only use Neo4j occasionally.
+                       </span>
+                     </span>
+                   </label>
+                 )}
+               </div>
+             )}
+           </section>
+
            {/* Minimize API calls */}
            <section className={`p-6 rounded-2xl border-2 ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
              <h3 className="text-xs font-black uppercase tracking-widest text-indigo-500 flex items-center gap-2 mb-3">
@@ -367,12 +645,290 @@ const SettingsView: React.FC<Props> = ({
              )}
              </section>
 
+           {/* Offline Xenova / Transformers.js */}
+           <section className={`p-6 rounded-2xl border-2 ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
+             <h3 className="text-xs font-black uppercase tracking-widest text-amber-600 dark:text-amber-400 flex items-center gap-2 mb-3">
+               <HardDrive size={18} /> Offline Xenova models
+             </h3>
+             <p className="text-[10px] text-slate-500 mb-3">
+               Controls <strong className="font-bold">RAG embeddings</strong>, <strong className="font-bold">offline NER</strong> (Process), and <strong className="font-bold">Tagalog → English</strong>. Turn on local-only to use files under <code className="text-[9px]">/models/</code> (dev: Vite serves <code className="text-[9px]">~/Downloads/xenova</code> by default). Build-time <code className="text-[9px]">.env</code> still applies if you don’t use the toggles below.
+             </p>
+             <label className="flex items-center gap-3 cursor-pointer mb-4">
+               <input
+                 type="checkbox"
+                 checked={xenovaLocalOnly}
+                 onChange={(e) => {
+                   const on = e.target.checked;
+                   setXenovaLocalOnly(on);
+                   try {
+                     localStorage.setItem(LS_XENOVA_ALLOW_REMOTE, on ? 'false' : 'true');
+                   } catch { /* ignore */ }
+                   flushXenovaPipelines();
+                   setXenovaSettingsHint('Saved. Cached Xenova pipelines cleared — next RAG, Process (NER), or translation will reload models.');
+                   window.setTimeout(() => setXenovaSettingsHint(null), 6000);
+                 }}
+                 className="w-5 h-5 rounded border-2 border-amber-500 text-amber-600 focus:ring-amber-500"
+               />
+               <span className={`text-sm font-bold ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
+                 Local / offline models only (no Hugging Face download)
+               </span>
+             </label>
+             <div className="space-y-2 mb-3">
+               <label className="block text-[10px] font-bold uppercase text-slate-500">Model base URL path</label>
+               <div className="flex flex-wrap gap-2 items-center">
+                 <input
+                   type="text"
+                   value={xenovaModelBaseUrl}
+                   onChange={(e) => setXenovaModelBaseUrl(e.target.value)}
+                   placeholder="/models"
+                   className={`flex-1 min-w-[12rem] py-2 px-3 rounded-lg text-sm border font-mono ${isDarkMode ? 'bg-slate-800 border-slate-600' : 'bg-white border-slate-300'}`}
+                 />
+                 <input
+                   type="text"
+                   value={xenovaOnnxFile}
+                   onChange={(e) => setXenovaOnnxFile(e.target.value)}
+                   placeholder="onnx/model_quantized.onnx (optional)"
+                   className={`flex-1 min-w-[12rem] py-2 px-3 rounded-lg text-sm border font-mono ${isDarkMode ? 'bg-slate-800 border-slate-600' : 'bg-white border-slate-300'}`}
+                 />
+                 <button
+                   type="button"
+                   onClick={() => {
+                     const base = xenovaModelBaseUrl.trim();
+                     try {
+                       if (base) localStorage.setItem(LS_XENOVA_LOCAL_MODEL_PATH, base.endsWith('/') ? base : `${base}/`);
+                       else localStorage.removeItem(LS_XENOVA_LOCAL_MODEL_PATH);
+                       const onnx = xenovaOnnxFile.trim();
+                       if (onnx) localStorage.setItem(LS_XENOVA_MODEL_FILE_NAME, onnx);
+                       else localStorage.removeItem(LS_XENOVA_MODEL_FILE_NAME);
+                     } catch { /* ignore */ }
+                     flushXenovaPipelines();
+                     setXenovaSettingsHint('Path settings saved. Cached pipelines cleared.');
+                     window.setTimeout(() => setXenovaSettingsHint(null), 5000);
+                   }}
+                   className="py-2 px-4 rounded-lg bg-amber-600 text-white text-[10px] font-black uppercase tracking-widest hover:bg-amber-500"
+                 >
+                   Apply paths
+                 </button>
+               </div>
+               <p className="text-[9px] text-slate-500">Leave ONNX blank to use the default file name from the model repo. Empty “base path” clears your override (uses .env or <code className="text-[9px]">/models/</code>).</p>
+             </div>
+             <div className="flex flex-wrap gap-2 items-center">
+               <button
+                 type="button"
+                 onClick={() => {
+                   clearXenovaLocalStorageOverrides();
+                   const allowRemote = import.meta.env.VITE_TRANSFORMERS_ALLOW_REMOTE !== 'false';
+                   setXenovaLocalOnly(!allowRemote);
+                   const envPath = ((import.meta.env.VITE_TRANSFORMERS_LOCAL_MODEL_PATH as string | undefined) || '/models').replace(/\/+$/, '');
+                   setXenovaModelBaseUrl(envPath);
+                   setXenovaOnnxFile((import.meta.env.VITE_TRANSFORMERS_MODEL_FILE_NAME as string | undefined) || '');
+                   flushXenovaPipelines();
+                   setXenovaSettingsHint('Cleared app overrides — using build (.env) defaults until you change settings again.');
+                   window.setTimeout(() => setXenovaSettingsHint(null), 6000);
+                 }}
+                 className={`py-2 px-3 rounded-lg text-[10px] font-black uppercase border ${isDarkMode ? 'border-slate-600 text-slate-400 hover:bg-slate-800' : 'border-slate-300 text-slate-600 hover:bg-slate-50'}`}
+               >
+                 Reset to build defaults
+               </button>
+             </div>
+             {xenovaSettingsHint && (
+               <p className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 mt-3">{xenovaSettingsHint}</p>
+             )}
+           </section>
+
            {/* RAG for LM Studio */}
            <section className={`p-6 rounded-2xl border-2 ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
              <h3 className="text-xs font-black uppercase tracking-widest text-indigo-500 flex items-center gap-2 mb-3">
                <BookMarked size={18} /> RAG for LM Studio
              </h3>
-             <p className="text-[10px] text-slate-500 mb-4">Offline retrieval-augmented context for Run AI, Synthesize, and Generate Profile when using LM Studio. Uses local embeddings (Xenova/all-MiniLM-L6-v2).</p>
+             <p className="text-[10px] text-slate-500 mb-3">
+               Retrieval-augmented context for Run AI / Synthesize / profiles. Choose <strong className="font-bold">LM Studio</strong> to use your local server at <code className="text-[9px]">127.0.0.1:1234</code> (<code className="text-[9px]">/v1/embeddings</code>), or <strong className="font-bold">in-browser Xenova</strong> (see Offline Xenova above).
+             </p>
+             <div className={`mb-4 rounded-xl border p-3 space-y-3 ${isDarkMode ? 'bg-slate-950/40 border-slate-700' : 'bg-white border-slate-200'}`}>
+               <p className="text-[10px] font-black uppercase text-slate-500">RAG embedding source</p>
+               <label className={`flex items-start gap-2 cursor-pointer ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
+                 <input
+                   type="radio"
+                   name="rag-embed-backend"
+                   className="mt-1"
+                   checked={ragEmbedBackend === 'lmstudio'}
+                   onChange={() => {
+                     try {
+                       localStorage.setItem(LS_RAG_EMBED_BACKEND, 'lmstudio');
+                     } catch { /* ignore */ }
+                     setRagEmbedBackend('lmstudio');
+                     resetRagEmbedder();
+                     void refreshRagXenovaStatus();
+                     setRagProbeMessage('Using LM Studio /v1/embeddings. Set Local API URL below if needed, load an embedding model, then Test connection.');
+                   }}
+                 />
+                 <span className="text-sm font-bold leading-snug">
+                   LM Studio (local server){' '}
+                   <span className="block text-[9px] font-normal text-slate-500 font-medium mt-0.5">
+                     Uses the same Local API URL as Run AI (e.g. http://127.0.0.1:1234/v1). Load an <strong>embedding</strong> model in LM Studio and start the server.
+                   </span>
+                 </span>
+               </label>
+               <label className={`flex items-start gap-2 cursor-pointer ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
+                 <input
+                   type="radio"
+                   name="rag-embed-backend"
+                   className="mt-1"
+                   checked={ragEmbedBackend === 'xenova'}
+                   onChange={() => {
+                     try {
+                       localStorage.setItem(LS_RAG_EMBED_BACKEND, 'xenova');
+                     } catch { /* ignore */ }
+                     setRagEmbedBackend('xenova');
+                     resetRagEmbedder();
+                     void refreshRagXenovaStatus();
+                     setRagProbeMessage('Using in-browser Xenova MiniLM. Re-embed vault if you previously used LM Studio (vector size may differ).');
+                   }}
+                 />
+                 <span className="text-sm font-bold leading-snug">
+                   In-browser (Xenova MiniLM){' '}
+                   <span className="block text-[9px] font-normal text-slate-500 font-medium mt-0.5">
+                     No LM Studio required; uses Offline Xenova models settings above.
+                   </span>
+                 </span>
+               </label>
+               {ragEmbedBackend === 'lmstudio' && (
+                 <div className="pt-2 border-t border-slate-500/15 space-y-2">
+                   <label className="block text-[10px] font-bold uppercase text-slate-500">Optional embedding model id</label>
+                   <div className="flex flex-wrap gap-2 items-center">
+                     <input
+                       type="text"
+                       value={ragLmStudioEmbedModelDraft}
+                       onChange={(e) => setRagLmStudioEmbedModelDraft(e.target.value)}
+                       placeholder="e.g. text-embedding-nomic-embed-text-v1.5"
+                       className={`flex-1 min-w-[12rem] py-2 px-3 rounded-lg text-sm border font-mono ${isDarkMode ? 'bg-slate-800 border-slate-600' : 'bg-white border-slate-300'}`}
+                     />
+                     <button
+                       type="button"
+                       onClick={() => {
+                         try {
+                           const v = ragLmStudioEmbedModelDraft.trim();
+                           if (v) localStorage.setItem(LS_RAG_LMSTUDIO_EMBED_MODEL, v);
+                           else localStorage.removeItem(LS_RAG_LMSTUDIO_EMBED_MODEL);
+                         } catch { /* ignore */ }
+                         resetRagEmbedder();
+                         void refreshRagXenovaStatus();
+                         setRagProbeMessage('Model id saved. Run Test connection again.');
+                       }}
+                       className="py-2 px-3 rounded-lg bg-violet-600 text-white text-[9px] font-black uppercase"
+                     >
+                       Save
+                     </button>
+                   </div>
+                   <p className="text-[9px] text-slate-500">Empty = LM Studio uses whichever embedding model is currently loaded.</p>
+                 </div>
+               )}
+             </div>
+             {(() => {
+               const ragEmbedConnected =
+                 ragXenovaSnap.backend === 'xenova'
+                   ? ragXenovaSnap.status === 'ready'
+                   : ragXenovaSnap.status !== 'loading' &&
+                     ragXenovaSnap.status !== 'error' &&
+                     ragXenovaSnap.lastVectorDims != null;
+               const ragDotClass =
+                 ragXenovaSnap.status === 'error'
+                   ? 'bg-rose-500'
+                   : ragXenovaSnap.status === 'loading'
+                     ? 'bg-amber-400 animate-pulse'
+                     : ragEmbedConnected
+                       ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.65)]'
+                       : 'bg-slate-400';
+               const ragStatusLabel =
+                 ragXenovaSnap.status === 'error'
+                   ? 'Error'
+                   : ragXenovaSnap.status === 'loading'
+                     ? 'Loading…'
+                     : ragEmbedConnected
+                       ? 'Connected'
+                       : 'Idle';
+               return (
+             <div className={`mb-4 rounded-xl border p-3 ${isDarkMode ? 'bg-slate-950/50 border-slate-700' : 'bg-white border-slate-200'}`}>
+               <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                 <span className="text-[10px] font-black uppercase tracking-wide text-slate-500 flex items-center gap-2">
+                   <Activity size={14} className="text-indigo-500 shrink-0" /> RAG ↔{' '}
+                   {ragXenovaSnap.backend === 'lmstudio' ? 'LM Studio' : 'Xenova'}
+                 </span>
+                 <button
+                   type="button"
+                   disabled={ragProbeLoading}
+                   onClick={async () => {
+                     setRagProbeLoading(true);
+                     setRagProbeMessage(null);
+                     try {
+                       const r = await probeRagXenovaEmbedder();
+                       setRagProbeMessage(r.ok ? r.message : `Failed: ${r.message}`);
+                       await refreshRagXenovaStatus();
+                     } finally {
+                       setRagProbeLoading(false);
+                     }
+                   }}
+                   className="py-1.5 px-3 rounded-lg bg-indigo-600 text-white text-[9px] font-black uppercase tracking-wide hover:bg-indigo-500 disabled:opacity-50 flex items-center gap-1.5"
+                 >
+                   {ragProbeLoading ? <RefreshCw size={12} className="animate-spin" /> : null}
+                   Test connection
+                 </button>
+               </div>
+               <div className="flex items-center gap-2 flex-wrap">
+                 <span
+                   className={`w-2.5 h-2.5 rounded-full shrink-0 ${ragDotClass}`}
+                   title={
+                     ragXenovaSnap.backend === 'xenova' && ragXenovaSnap.hasEmbedderCached
+                       ? 'MiniLM embedder cached in memory'
+                       : 'Run Test connection to verify'
+                   }
+                 />
+                 <span className={`text-sm font-bold ${isDarkMode ? 'text-slate-100' : 'text-slate-800'}`}>{ragStatusLabel}</span>
+                 {ragXenovaSnap.lastVectorDims != null && (
+                   <span className="text-[10px] font-mono text-slate-500">({ragXenovaSnap.lastVectorDims}d vector)</span>
+                 )}
+               </div>
+               <p className="text-[9px] text-slate-500 mt-2 leading-relaxed">
+                 <span className="font-bold text-slate-600 dark:text-slate-400">{ragXenovaSnap.embedModel}</span>
+                 {ragXenovaSnap.backend === 'lmstudio' ? (
+                   <>
+                     {' · '}
+                     <code className="text-[8px] bg-slate-500/10 px-1 rounded break-all">{ragXenovaSnap.lmStudioEmbeddingsUrl || '—'}</code>
+                   </>
+                 ) : (
+                   <>
+                     {' · '}
+                     {getEffectiveAllowRemoteModels() ? (
+                       <span className="text-sky-600 dark:text-sky-400 font-bold">Hub OK</span>
+                     ) : (
+                       <span className="text-amber-700 dark:text-amber-400 font-bold">Local only</span>
+                     )}
+                     {' · '}
+                     <code className="text-[8px] bg-slate-500/10 px-1 rounded">{getEffectiveLocalModelPath()}</code>
+                   </>
+                 )}
+                 {ragIndexedChunks !== null && (
+                   <>
+                     {' · '}
+                     <span className="font-bold text-slate-600 dark:text-slate-400">{ragIndexedChunks}</span> chunks indexed
+                   </>
+                 )}
+               </p>
+               {ragXenovaSnap.status === 'error' && ragXenovaSnap.lastError && (
+                 <p className="text-[9px] text-rose-600 dark:text-rose-400 mt-1 break-words">{ragXenovaSnap.lastError}</p>
+               )}
+               {ragProbeMessage && (
+                 <p
+                   className={`text-[9px] font-bold mt-2 ${
+                     ragProbeMessage.startsWith('Failed') ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
+                   }`}
+                 >
+                   {ragProbeMessage}
+                 </p>
+               )}
+             </div>
+               );
+             })()}
              {setRagEnabled && (
                <label className="flex items-center gap-3 cursor-pointer mb-4">
                  <input
@@ -410,6 +966,7 @@ const SettingsView: React.FC<Props> = ({
                        await onReEmbedVault();
                      } finally {
                        setRagEmbedding(false);
+                       await refreshRagXenovaStatus();
                      }
                    }}
                    disabled={ragEmbedding}
@@ -418,7 +975,12 @@ const SettingsView: React.FC<Props> = ({
                    {ragEmbedding ? <RefreshCw size={14} className="animate-spin" /> : <Archive size={14} />}
                    Re-embed vault
                  </button>
-                 <p className="text-[9px] text-slate-500 mt-1">Chunk and embed aiContext, text, signals, wikis, timeline, hypothesis. First run downloads the model (~23MB).</p>
+                 <p className="text-[9px] text-slate-500 mt-1">
+                   Chunk and embed aiContext, text, signals, wikis, timeline, hypothesis.
+                   {ragEmbedBackend === 'lmstudio'
+                     ? ' Embeddings go through LM Studio (ensure an embedding model is loaded).'
+                     : ' First Xenova run may download MiniLM (~23MB) unless using local-only files.'}
+                 </p>
                </div>
              )}
              {onRagDebugQuery && (

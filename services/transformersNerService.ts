@@ -1,3 +1,5 @@
+import { configureTransformersEnv, getTransformersPipelineOptions } from './transformersEnvSetup';
+
 /**
  * Offline NER using @xenova/transformers (Hugging Face Transformers.js).
  * Runs in-browser (WASM/ONNX), chunks text to avoid memory issues,
@@ -70,17 +72,21 @@ let pipelineInstance: TokenClassificationPipeline | null = null;
 
 async function loadPipeline(): Promise<TokenClassificationPipeline> {
   if (pipelineInstance) return pipelineInstance;
-  const env = await import('@xenova/transformers').catch(() => null);
-  if (!env?.pipeline) throw new Error('@xenova/transformers not available');
+  const xenova = await import('@xenova/transformers').catch(() => null);
+  if (!xenova?.pipeline) throw new Error('@xenova/transformers not available');
+  configureTransformersEnv(xenova);
+  const loadOpts = getTransformersPipelineOptions();
   try {
-    pipelineInstance = await env.pipeline('token-classification', 'Xenova/bert-base-multilingual-cased-ner-hrl', {
-      revision: 'main',
-      quantized: true
-    }) as TokenClassificationPipeline;
+    pipelineInstance = await xenova.pipeline('token-classification', 'Xenova/bert-base-multilingual-cased-ner-hrl', loadOpts) as TokenClassificationPipeline;
   } catch {
-    pipelineInstance = await env.pipeline('token-classification', 'Xenova/bert-base-NER', { revision: 'main', quantized: true }) as TokenClassificationPipeline;
+    pipelineInstance = await xenova.pipeline('token-classification', 'Xenova/bert-base-NER', loadOpts) as TokenClassificationPipeline;
   }
   return pipelineInstance;
+}
+
+/** Drop cached NER pipeline so the next run uses current Settings / env. */
+export function resetTransformersNerPipeline(): void {
+  pipelineInstance = null;
 }
 
 /**

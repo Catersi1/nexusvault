@@ -1,11 +1,76 @@
 
-import React, { useState, useMemo, useRef, useLayoutEffect } from 'react';
+import React, { useState, useMemo, useRef, useLayoutEffect, useCallback, useDeferredValue } from 'react';
 import { 
   Search, FileText, Loader2, ChevronRight, 
   UploadCloud, FolderPlus, Sparkles, Cpu, 
-  Activity, Hash, Info, Zap, Database, ShieldCheck, Scale, ScanLine, CheckCircle2, Download, Upload
+  Activity, Hash, Info, Zap, Database, ShieldCheck, Scale, ScanLine, CheckCircle2, Download, Upload, Calendar
 } from 'lucide-react';
 import { DocumentData, DocumentRelevanceTag } from '../types';
+
+const LIBRARY_COL_WIDTHS_KEY = 'nexus_library_col_widths_v1';
+const DEFAULT_FILE_COL_PX = 168; // ~10.5rem
+const DEFAULT_IMPORTANCE_COL_PX = 152;
+const FILE_COL_MIN = 96;
+const FILE_COL_MAX = 520;
+const IMPORTANCE_COL_MIN = 100;
+const IMPORTANCE_COL_MAX = 280;
+
+function readLibraryColumnWidths(): { file: number; importance: number } {
+  try {
+    const raw = localStorage.getItem(LIBRARY_COL_WIDTHS_KEY);
+    if (!raw) return { file: DEFAULT_FILE_COL_PX, importance: DEFAULT_IMPORTANCE_COL_PX };
+    const p = JSON.parse(raw) as { file?: number; importance?: number };
+    const file = typeof p.file === 'number' ? p.file : DEFAULT_FILE_COL_PX;
+    const importance = typeof p.importance === 'number' ? p.importance : DEFAULT_IMPORTANCE_COL_PX;
+    return {
+      file: Math.min(FILE_COL_MAX, Math.max(FILE_COL_MIN, file)),
+      importance: Math.min(IMPORTANCE_COL_MAX, Math.max(IMPORTANCE_COL_MIN, importance)),
+    };
+  } catch {
+    return { file: DEFAULT_FILE_COL_PX, importance: DEFAULT_IMPORTANCE_COL_PX };
+  }
+}
+
+function persistLibraryColumnWidths(file: number, importance: number) {
+  try {
+    localStorage.setItem(LIBRARY_COL_WIDTHS_KEY, JSON.stringify({ file, importance }));
+  } catch {
+    /* ignore */
+  }
+}
+
+function ColumnResizeHandle({
+  isDarkMode,
+  onPointerDown,
+  onDoubleClick,
+}: {
+  isDarkMode: boolean;
+  onPointerDown: (e: React.PointerEvent) => void;
+  onDoubleClick: (e: React.MouseEvent) => void;
+}) {
+  return (
+    <span
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize column"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onPointerDown(e);
+      }}
+      onDoubleClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onDoubleClick(e);
+      }}
+      className={`absolute right-0 top-0 z-40 h-full w-3 -mr-1.5 cursor-col-resize select-none rounded-sm border border-transparent transition-colors ${
+        isDarkMode ? 'hover:bg-indigo-400/25 active:bg-indigo-400/40' : 'hover:bg-indigo-500/20 active:bg-indigo-500/35'
+      }`}
+      style={{ touchAction: 'none' }}
+      title="Drag to resize column · double-click to reset width"
+    />
+  );
+}
 
 /** Show only the file name (no path) in the library list */
 function getFileName(title: string): string {
@@ -39,10 +104,8 @@ interface Props {
   isDarkMode: boolean;
   vaultDetected: boolean;
   suppressedCount: number;
-  /** Persisted scroll position from parent (in pixels). */
-  scrollTop?: number;
-  /** Report scroll changes back to parent. */
-  onScrollChange?: (top: number) => void;
+  /** Scroll position between tab visits; ref updates do not re-render the app. */
+  libraryScrollTopRef?: React.MutableRefObject<number>;
 }
 
 const RELEVANCE_OPTIONS: { value: '' | DocumentRelevanceTag; label: string }[] = [
@@ -54,20 +117,59 @@ const RELEVANCE_OPTIONS: { value: '' | DocumentRelevanceTag; label: string }[] =
 
 // Optimization: Memoized individual row component to prevent full table re-renders
 const LibraryRow = React.memo(({
-doc, onSelect, onFullPipeline, onUpdateDoc, nlpRunningDocId, runAiRunningDocId, runAiProgress, isDarkMode
+doc, vaultNumber, onSelect, onFullPipeline, onUpdateDoc, nlpRunningDocId, runAiRunningDocId, runAiProgress, isDarkMode, fileColumnWidthPx
 }: {
   doc: DocumentData,
+  /** 1-based stable index in the vault registry (non-zero-size docs), for navigation / recall */
+  vaultNumber: number,
   onSelect: (doc: DocumentData) => void,
   onFullPipeline?: (doc: DocumentData) => void,
   onUpdateDoc?: (doc: DocumentData) => void,
   nlpRunningDocId?: string | null,
   runAiRunningDocId?: string | null,
   runAiProgress?: number,
-  isDarkMode: boolean
+  isDarkMode: boolean,
+  fileColumnWidthPx: number,
 }) => {
   const runPipeline = (e: React.MouseEvent) => {
     e.stopPropagation();
     onFullPipeline?.(doc);
+  };
+  const toggleHumanCheck = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const nextApproved = !doc.isApproved;
+    onUpdateDoc?.({
+      ...doc,
+      isApproved: nextApproved,
+      approvedAt: nextApproved ? new Date().toISOString() : undefined,
+    });
+  };
+  const toggleAnalysisVerified = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const nextVerified = !doc.isAnalysisVerified;
+    onUpdateDoc?.({
+      ...doc,
+      isAnalysisVerified: nextVerified,
+      analysisVerifiedAt: nextVerified ? new Date().toISOString() : undefined,
+    });
+  };
+  const toggleIntelReviewed = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const next = !doc.intelHumanReviewed;
+    onUpdateDoc?.({
+      ...doc,
+      intelHumanReviewed: next,
+      intelHumanReviewedAt: next ? new Date().toISOString() : undefined,
+    });
+  };
+  const toggleEventsReviewed = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const next = !doc.eventsHumanReviewed;
+    onUpdateDoc?.({
+      ...doc,
+      eventsHumanReviewed: next,
+      eventsHumanReviewedAt: next ? new Date().toISOString() : undefined,
+    });
   };
   const handleRelevanceChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     e.stopPropagation();
@@ -75,14 +177,21 @@ doc, onSelect, onFullPipeline, onUpdateDoc, nlpRunningDocId, runAiRunningDocId, 
     onUpdateDoc?.({ ...doc, relevanceTag: value || undefined });
   };
   return (
-    <tr className={`group transition-all ${isDarkMode ? 'hover:bg-slate-800/40' : 'hover:bg-indigo-50/20'}`}>
-      <td className="px-5 py-4 cursor-pointer" onClick={() => doc.status === 'complete' && onSelect(doc)}>
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-indigo-500/10 text-indigo-500 rounded-lg flex-shrink-0 group-hover:scale-110 group-hover:bg-indigo-600 group-hover:text-white transition-all shadow-sm">
-             <FileText size={16} />
+    <tr
+      className={`group transition-all ${isDarkMode ? 'hover:bg-slate-800/40' : 'hover:bg-indigo-50/20'}`}
+      style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 88px' }}
+    >
+      <td
+        className="px-2 sm:px-3 py-3 cursor-pointer align-middle"
+        style={{ width: fileColumnWidthPx, maxWidth: fileColumnWidthPx, minWidth: fileColumnWidthPx }}
+        onClick={() => doc.status === 'complete' && onSelect(doc)}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="p-1.5 bg-indigo-500/10 text-indigo-500 rounded-lg flex-shrink-0 group-hover:scale-110 group-hover:bg-indigo-600 group-hover:text-white transition-all shadow-sm">
+             <FileText size={14} />
           </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-black truncate leading-tight tracking-tight">{getFileName(doc.title)}</p>
+          <div className="min-w-0 flex-1 overflow-hidden">
+            <p className="text-xs font-black truncate leading-tight tracking-tight" title={getFileName(doc.title)}>{getFileName(doc.title)}</p>
             <div className="flex flex-wrap items-center gap-2 mt-1 opacity-70">
                <span className="text-[7px] font-black uppercase tracking-widest bg-slate-500/5 px-1.5 py-0.5 rounded border border-slate-500/10">{doc.size}</span>
                <span className="text-[7px] text-slate-300 hidden md:inline">•</span>
@@ -92,42 +201,50 @@ doc, onSelect, onFullPipeline, onUpdateDoc, nlpRunningDocId, runAiRunningDocId, 
                   {doc.docCategory || 'Unclassified'}
                </span>
             </div>
+            <p
+              className={`mt-1 text-[7px] font-mono font-black tabular-nums tracking-tight ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}
+              title={`Vault #${vaultNumber} — search with #${vaultNumber} (or ${vaultNumber}) to jump here`}
+            >
+              Vault #{vaultNumber.toLocaleString()}
+            </p>
           </div>
         </div>
       </td>
 
-      <td className="px-3 py-4 text-center">
+      <td className="px-2 py-3 text-center align-middle whitespace-nowrap min-w-[5.25rem]">
          {runAiRunningDocId === doc.id ? (
-           <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-violet-500/10 text-violet-500 rounded-lg border border-violet-500/20">
-             <Loader2 size={12} className="animate-spin flex-shrink-0" />
-             <span className="text-[8px] font-black uppercase tracking-widest">AI {runAiProgress ?? 0}%</span>
+           <div className="inline-flex flex-col items-center gap-0.5 px-1.5 py-1 bg-violet-500/10 text-violet-500 rounded-lg border border-violet-500/20">
+             <Loader2 size={11} className="animate-spin flex-shrink-0" />
+             <span className="text-[7px] font-black uppercase tracking-wider leading-none">AI {runAiProgress ?? 0}%</span>
            </div>
          ) : nlpRunningDocId === doc.id ? (
-           <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-indigo-500/10 text-indigo-500 rounded-lg border border-indigo-500/20">
-             <Loader2 size={12} className="animate-spin flex-shrink-0" />
-             <span className="text-[8px] font-black uppercase tracking-widest">NLP…</span>
+           <div className="inline-flex flex-col items-center gap-0.5 px-1.5 py-1 bg-indigo-500/10 text-indigo-500 rounded-lg border border-indigo-500/20">
+             <Loader2 size={11} className="animate-spin flex-shrink-0" />
+             <span className="text-[7px] font-black uppercase tracking-wider leading-none">NLP</span>
            </div>
          ) : doc.status === 'processing' ? (
-           <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-amber-500/10 text-amber-600 dark:text-amber-400 rounded-lg border border-amber-500/20">
-             <Loader2 size={12} className="animate-spin flex-shrink-0" />
-             <span className="text-[8px] font-black uppercase tracking-widest">OCR {doc.ocrProgress ?? 0}%</span>
+           <div className="inline-flex flex-col items-center gap-0.5 px-1.5 py-1 bg-amber-500/10 text-amber-600 dark:text-amber-400 rounded-lg border border-amber-500/20">
+             <Loader2 size={11} className="animate-spin flex-shrink-0" />
+             <span className="text-[7px] font-black uppercase tracking-wider leading-none">OCR {doc.ocrProgress ?? 0}%</span>
            </div>
          ) : onFullPipeline ? (
            doc.hasAiAnalysis ? (
              <button
                onClick={runPipeline}
-               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-600 hover:bg-slate-500 dark:bg-slate-500 dark:hover:bg-slate-400 text-white rounded-lg text-[8px] font-black uppercase tracking-widest shadow transition-all border border-slate-500/50"
+               className="inline-flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 min-w-[4.25rem] bg-slate-600 hover:bg-slate-500 dark:bg-slate-500 dark:hover:bg-slate-400 text-white rounded-lg text-[7px] font-black uppercase tracking-wider shadow transition-all border border-slate-500/50"
                title="Reprocess this document (NLP → AI)"
              >
-               <Zap size={12} /> Redo
+               <Zap size={12} className="shrink-0" />
+               <span className="leading-none">Redo</span>
              </button>
            ) : (
              <button
                onClick={runPipeline}
-               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-amber-600 via-indigo-600 to-violet-600 hover:from-amber-500 hover:via-indigo-500 hover:to-violet-500 text-white rounded-lg text-[8px] font-black uppercase tracking-widest shadow-md transition-all"
+               className="inline-flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 min-w-[4.25rem] bg-gradient-to-br from-amber-600 via-indigo-600 to-violet-600 hover:from-amber-500 hover:via-indigo-500 hover:to-violet-500 text-white rounded-lg text-[7px] font-black uppercase tracking-wider shadow-md transition-all"
                title="Run OCR → NLP → AI in one go"
              >
-               <Zap size={12} /> Process
+               <Zap size={12} className="shrink-0" />
+               <span className="leading-none">Process</span>
              </button>
            )
          ) : (
@@ -135,7 +252,7 @@ doc, onSelect, onFullPipeline, onUpdateDoc, nlpRunningDocId, runAiRunningDocId, 
          )}
       </td>
 
-      <td className="px-3 py-4 text-center hidden md:table-cell">
+      <td className="px-2 py-3 text-center hidden md:table-cell align-middle whitespace-nowrap">
          {doc.hotWords.length > 0 ? (
            <div className="flex items-center justify-center gap-1 text-amber-500">
              <Hash size={10} />
@@ -146,36 +263,114 @@ doc, onSelect, onFullPipeline, onUpdateDoc, nlpRunningDocId, runAiRunningDocId, 
          )}
       </td>
 
-      <td className="px-3 py-4 text-center hidden md:table-cell">
+      <td className="px-2 py-3 text-center hidden md:table-cell align-middle whitespace-nowrap">
          <div className="flex flex-col items-center gap-0.5">
             <div className={`w-1.5 h-1.5 rounded-full ${doc.status === 'complete' ? 'bg-emerald-500' : 'bg-amber-500'} ${doc.status === 'processing' ? 'animate-pulse' : ''}`}></div>
-            <span className="text-[7px] font-black text-slate-500 uppercase tracking-widest">{doc.status}</span>
+            <span className="text-[7px] font-black text-slate-500 uppercase tracking-wider leading-none max-w-[4rem] truncate">{doc.status}</span>
          </div>
       </td>
 
+      <td className="px-1.5 py-3 text-center hidden md:table-cell align-middle" onClick={e => e.stopPropagation()}>
+        <button
+          type="button"
+          onClick={toggleHumanCheck}
+          className={`inline-flex flex-col items-center justify-center gap-0.5 px-1.5 py-1.5 min-w-[3.25rem] max-w-[4rem] rounded-lg text-[7px] font-black uppercase tracking-wider border transition-all leading-none ${
+            doc.isApproved
+              ? 'bg-amber-500/15 border-amber-500/50 text-amber-600 dark:text-amber-300'
+              : 'bg-slate-800/40 border-slate-700 text-slate-400 hover:bg-amber-500/10 hover:border-amber-500/30 hover:text-amber-500'
+          }`}
+          title={doc.isApproved ? 'Marked as human checked document' : 'Mark this document as human checked'}
+        >
+          <CheckCircle2 size={12} className="shrink-0" />
+          <span>{doc.isApproved ? 'Done' : 'Check'}</span>
+        </button>
+      </td>
+
+      <td className="px-1.5 py-3 text-center hidden md:table-cell align-middle" onClick={e => e.stopPropagation()}>
+        <button
+          type="button"
+          onClick={toggleAnalysisVerified}
+          className={`inline-flex flex-col items-center justify-center gap-0.5 px-1.5 py-1.5 min-w-[3.25rem] max-w-[4rem] rounded-lg text-[7px] font-black uppercase tracking-wider border transition-all leading-none ${
+            doc.isAnalysisVerified
+              ? 'bg-amber-500/15 border-amber-500/50 text-amber-600 dark:text-amber-300'
+              : 'bg-slate-800/40 border-slate-700 text-slate-400 hover:bg-amber-500/10 hover:border-amber-500/30 hover:text-amber-500'
+          }`}
+          title={doc.isAnalysisVerified ? 'Marked as human analysis verified' : 'Mark this document as human analysis verified'}
+        >
+          <CheckCircle2 size={12} className="shrink-0" />
+          <span>{doc.isAnalysisVerified ? 'Done' : 'Check'}</span>
+        </button>
+      </td>
+
+      <td className="px-1.5 py-3 text-center hidden md:table-cell align-middle" onClick={e => e.stopPropagation()}>
+        <div className="flex flex-col items-center gap-0.5">
+          <button
+            type="button"
+            onClick={toggleIntelReviewed}
+            className={`inline-flex flex-col items-center justify-center gap-0.5 px-1.5 py-1.5 min-w-[3.25rem] max-w-[4rem] rounded-lg text-[7px] font-black uppercase tracking-wider border transition-all leading-none ${
+              doc.intelHumanReviewed
+                ? 'bg-sky-500/15 border-sky-500/50 text-sky-600 dark:text-sky-300'
+                : 'bg-slate-800/40 border-slate-700 text-slate-400 hover:bg-sky-500/10 hover:border-sky-500/30 hover:text-sky-400'
+            }`}
+            title={
+              doc.intelHumanReviewed
+                ? `Intel stream reviewed${doc.intelHumanReviewedAt ? ` · ${new Date(doc.intelHumanReviewedAt).toLocaleString()}` : ''}`
+                : 'Mark Reader intel (info bits) as human-reviewed'
+            }
+          >
+            <Info size={12} className="shrink-0" />
+            <span>{doc.intelHumanReviewed ? 'Done' : 'Review'}</span>
+          </button>
+          <span className="text-[6px] font-bold text-slate-500 tabular-nums leading-none">({doc.infoFound?.length ?? 0})</span>
+        </div>
+      </td>
+
+      <td className="px-1.5 py-3 text-center hidden md:table-cell align-middle" onClick={e => e.stopPropagation()}>
+        <div className="flex flex-col items-center gap-0.5">
+          <button
+            type="button"
+            onClick={toggleEventsReviewed}
+            className={`inline-flex flex-col items-center justify-center gap-0.5 px-1.5 py-1.5 min-w-[3.25rem] max-w-[4rem] rounded-lg text-[7px] font-black uppercase tracking-wider border transition-all leading-none ${
+              doc.eventsHumanReviewed
+                ? 'bg-violet-500/15 border-violet-500/50 text-violet-600 dark:text-violet-300'
+                : 'bg-slate-800/40 border-slate-700 text-slate-400 hover:bg-violet-500/10 hover:border-violet-500/30 hover:text-violet-400'
+            }`}
+            title={
+              doc.eventsHumanReviewed
+                ? `Timeline / events reviewed${doc.eventsHumanReviewedAt ? ` · ${new Date(doc.eventsHumanReviewedAt).toLocaleString()}` : ''}`
+                : 'Mark Reader timeline / events as human-reviewed'
+            }
+          >
+            <Calendar size={12} className="shrink-0" />
+            <span>{doc.eventsHumanReviewed ? 'Done' : 'Review'}</span>
+          </button>
+          <span className="text-[6px] font-bold text-slate-500 tabular-nums leading-none">({doc.timeline?.length ?? 0})</span>
+        </div>
+      </td>
+
       {/* KG column: mark this document for Knowledge Graph extraction */}
-      <td className="px-3 py-4 text-center hidden md:table-cell" onClick={e => e.stopPropagation()}>
+      <td className="px-1.5 py-3 text-center hidden md:table-cell align-middle" onClick={e => e.stopPropagation()}>
         <button
           type="button"
           onClick={() => onUpdateDoc?.({ ...doc, includeInKg: !doc.includeInKg })}
-          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[8px] font-black uppercase tracking-widest border ${
+          className={`inline-flex flex-col items-center justify-center gap-0.5 px-1.5 py-1.5 min-w-[3rem] rounded-lg text-[7px] font-black uppercase tracking-wider border ${
             doc.includeInKg
               ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-400'
               : 'bg-slate-800/40 border-slate-700 text-slate-400'
           }`}
           title="Toggle inclusion of this document in Knowledge Graph extraction"
         >
-          <ScanLine size={10} />
-          {doc.includeInKg ? 'KG ON' : 'KG OFF'}
+          <ScanLine size={12} className="shrink-0" />
+          <span className="leading-none">{doc.includeInKg ? 'ON' : 'OFF'}</span>
         </button>
       </td>
 
-      <td className="px-3 py-4" onClick={e => e.stopPropagation()}>
+      <td className="px-2 py-3 align-middle min-w-0" onClick={e => e.stopPropagation()}>
          <select
            value={doc.relevanceTag ?? ''}
            onChange={handleRelevanceChange}
            title="Document importance / relevance"
-           className={`w-full max-w-[11rem] px-2 py-1.5 rounded-lg text-[9px] font-bold border outline-none cursor-pointer ${
+           className={`w-full min-w-0 px-2 py-1.5 rounded-lg text-[9px] font-bold border outline-none cursor-pointer ${
              doc.relevanceTag === 'related' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400' :
              doc.relevanceTag === 'somewhat_related' ? 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400' :
              doc.relevanceTag === 'unrelated_but_relevant' ? 'bg-slate-500/10 border-slate-500/30 text-slate-600 dark:text-slate-400' :
@@ -188,8 +383,8 @@ doc, onSelect, onFullPipeline, onUpdateDoc, nlpRunningDocId, runAiRunningDocId, 
          </select>
       </td>
 
-      <td className="px-5 py-4 text-right">
-         <div className="flex items-center justify-end gap-3">
+      <td className="px-3 sm:px-4 py-3 text-right align-middle whitespace-nowrap">
+         <div className="flex items-center justify-end gap-2">
           {doc.status === 'pending' ? (
             <button onClick={(e) => { e.stopPropagation(); onFullPipeline?.(doc); }} className="px-4 py-1.5 bg-slate-900 text-white dark:bg-white dark:text-slate-900 rounded-lg text-[9px] font-black uppercase tracking-widest shadow hover:scale-105 active:scale-95 transition-all">
               Process
@@ -211,20 +406,38 @@ doc, onSelect, onFullPipeline, onUpdateDoc, nlpRunningDocId, runAiRunningDocId, 
 });
 
 const LibraryView: React.FC<Props> = ({ 
-  documents, onSelect, onUpload, onFolderUpload, onRestore, onExport, onImport, onInitialize, onDeepScan, onNeuralLink, onRunAiScan, onFullPipeline, onBatchProcess, onUpdateDoc, uploading, nlpRunningDocId, runAiRunningDocId, runAiProgress, isDarkMode, scrollTop = 0, onScrollChange 
+  documents, onSelect, onUpload, onFolderUpload, onRestore, onExport, onImport, onInitialize, onDeepScan, onNeuralLink, onRunAiScan, onFullPipeline, onBatchProcess, onUpdateDoc, uploading, nlpRunningDocId, runAiRunningDocId, runAiProgress, isDarkMode, libraryScrollTopRef
 }) => {
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
 
   const nonZeroDocs = useMemo(() => documents.filter(doc => parseFloat(doc.size) > 0), [documents]);
 
+  const vaultNumberByDocId = useMemo(() => {
+    const m = new Map<string, number>();
+    nonZeroDocs.forEach((d, i) => m.set(d.id, i + 1));
+    return m;
+  }, [nonZeroDocs]);
+
   const filteredDocs = useMemo(() => {
-    if (!search.trim()) return nonZeroDocs;
-    const s = search.toLowerCase();
-    return nonZeroDocs.filter(doc => 
-      doc.title.toLowerCase().includes(s) ||
-      (doc.docCategory && doc.docCategory.toLowerCase().includes(s))
+    const raw = deferredSearch.trim();
+    const q = raw.toLowerCase();
+    if (!q) return nonZeroDocs;
+
+    const numericOnly = raw.replace(/^#\s*/, '').trim();
+    if (/^\d+$/.test(numericOnly)) {
+      const n = parseInt(numericOnly, 10);
+      if (n >= 1 && n <= nonZeroDocs.length) {
+        const doc = nonZeroDocs[n - 1];
+        return doc ? [doc] : [];
+      }
+    }
+
+    return nonZeroDocs.filter(doc =>
+      doc.title.toLowerCase().includes(q) ||
+      (doc.docCategory && doc.docCategory.toLowerCase().includes(q))
     );
-  }, [nonZeroDocs, search]);
+  }, [nonZeroDocs, deferredSearch]);
 
   const stats = useMemo(() => ({
     total: nonZeroDocs.length,
@@ -248,16 +461,53 @@ const LibraryView: React.FC<Props> = ({
   }, [nonZeroDocs]);
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  // Restore scroll position from parent when Library mounts or scrollTop changes.
+
+  const [fileColPx, setFileColPx] = useState(() => readLibraryColumnWidths().file);
+  const [importanceColPx, setImportanceColPx] = useState(() => readLibraryColumnWidths().importance);
+  const fileColPxRef = useRef(fileColPx);
+  const importanceColPxRef = useRef(importanceColPx);
+  fileColPxRef.current = fileColPx;
+  importanceColPxRef.current = importanceColPx;
+
+  const beginResize = useCallback(
+    (which: 'file' | 'importance', clientX: number) => {
+      const startX = clientX;
+      const startW = which === 'file' ? fileColPxRef.current : importanceColPxRef.current;
+      const onMove = (ev: PointerEvent) => {
+        const dx = ev.clientX - startX;
+        if (which === 'file') {
+          const w = Math.min(FILE_COL_MAX, Math.max(FILE_COL_MIN, startW + dx));
+          fileColPxRef.current = w;
+          setFileColPx(w);
+        } else {
+          const w = Math.min(IMPORTANCE_COL_MAX, Math.max(IMPORTANCE_COL_MIN, startW + dx));
+          importanceColPxRef.current = w;
+          setImportanceColPx(w);
+        }
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        persistLibraryColumnWidths(fileColPxRef.current, importanceColPxRef.current);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    },
+    []
+  );
+
+  // Restore scroll when Library remounts (e.g. switching tabs) without parent state on every scroll.
   useLayoutEffect(() => {
     const el = scrollContainerRef.current;
-    if (el) {
-      el.scrollTop = scrollTop;
+    if (el && libraryScrollTopRef) {
+      el.scrollTop = libraryScrollTopRef.current;
     }
-  }, [scrollTop]);
+  }, [libraryScrollTopRef]);
 
   return (
-    <div className={`flex flex-col flex-1 h-full w-full min-h-0 overflow-hidden ${isDarkMode ? 'bg-slate-950 text-white' : 'bg-slate-50 text-slate-900'}`}>
+    <div className={`flex flex-col flex-1 h-full w-full min-h-0 min-w-0 overflow-hidden ${isDarkMode ? 'bg-slate-950 text-white' : 'bg-slate-50 text-slate-900'}`}>
       
       {/* Search and Actions Bar */}
       <div className={`px-4 py-3 flex flex-wrap md:flex-nowrap items-center gap-3 border-b flex-shrink-0 z-30 ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
@@ -336,46 +586,104 @@ const LibraryView: React.FC<Props> = ({
            <input 
              value={search} onChange={e => setSearch(e.target.value)}
              className={`w-full p-2.5 pl-10 rounded-xl text-[11px] outline-none font-bold border transition-all ${isDarkMode ? 'bg-slate-900 border-slate-800 focus:border-indigo-500' : 'bg-white border-slate-200 focus:border-indigo-500 shadow-inner'}`}
-             placeholder="Search by file name or classification..."
+             placeholder="Search name / class — or #42 for vault number…"
            />
            <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
         </div>
       </div>
 
-      <section className="flex-1 flex flex-col min-h-0 p-3 md:p-4 overflow-hidden">
-        <div className={`flex-1 flex flex-col min-h-0 rounded-[2rem] border overflow-hidden shadow-xl ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+      <section className="flex-1 flex flex-col min-h-0 min-w-0 p-3 md:p-4 overflow-hidden">
+        <div className={`flex-1 flex flex-col min-h-0 min-w-0 rounded-[2rem] border overflow-hidden shadow-xl ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
           <div
             ref={scrollContainerRef}
-            className="flex-1 overflow-x-auto overflow-y-auto scrollbar-hide"
+            className="flex-1 min-w-0 overflow-x-auto overflow-y-auto scrollbar-hide"
             onScroll={(e) => {
-              const top = (e.target as HTMLDivElement).scrollTop;
-              onScrollChange?.(top);
+              if (libraryScrollTopRef) {
+                libraryScrollTopRef.current = (e.target as HTMLDivElement).scrollTop;
+              }
             }}
           >
-            <table className="w-full text-left border-collapse table-fixed">
+            <table className="w-full min-w-[52rem] table-fixed border-collapse">
+              <colgroup>
+                <col style={{ width: fileColPx }} />
+                <col />
+                <col />
+                <col />
+                <col />
+                <col />
+                <col />
+                <col />
+                <col />
+                <col style={{ width: importanceColPx }} />
+                <col />
+              </colgroup>
               <thead className="sticky top-0 z-30">
-                <tr className={`text-[8px] font-black uppercase tracking-[0.2em] border-b ${isDarkMode ? 'bg-slate-900/95 text-slate-500' : 'bg-white/95 text-slate-400'} backdrop-blur-md`}>
-                  <th className="px-5 py-4 w-[32%] md:w-[34%]">File</th>
-                  <th className="px-3 py-4 w-[16%] text-center">Process</th>
-                  <th className="px-3 py-4 w-[8%] text-center hidden md:table-cell">Signals</th>
-                  <th className="px-3 py-4 w-[8%] text-center hidden md:table-cell">Registry</th>
-                  <th className="px-3 py-4 w-[8%] text-center hidden md:table-cell">KG</th>
-                  <th className="px-3 py-4 w-[14%]">Importance</th>
-                  <th className="px-5 py-4 w-[12%] text-right">Action</th>
+                <tr className={`text-[7px] font-black uppercase tracking-wider border-b ${isDarkMode ? 'bg-slate-900/95 text-slate-500' : 'bg-white/95 text-slate-400'} backdrop-blur-md`}>
+                  <th
+                    className="relative px-2 sm:px-3 py-3 pr-4 text-left align-bottom box-border"
+                    style={{ width: fileColPx, maxWidth: fileColPx, minWidth: fileColPx }}
+                  >
+                    <span className="pointer-events-none">File</span>
+                    <ColumnResizeHandle
+                      isDarkMode={isDarkMode}
+                      onPointerDown={(e) => beginResize('file', e.clientX)}
+                      onDoubleClick={() => {
+                        setFileColPx(DEFAULT_FILE_COL_PX);
+                        fileColPxRef.current = DEFAULT_FILE_COL_PX;
+                        persistLibraryColumnWidths(DEFAULT_FILE_COL_PX, importanceColPxRef.current);
+                      }}
+                    />
+                  </th>
+                  <th className="px-2 py-3 text-center align-bottom whitespace-nowrap">Process</th>
+                  <th className="px-2 py-3 text-center align-bottom hidden md:table-cell whitespace-nowrap">Signals</th>
+                  <th className="px-2 py-3 text-center align-bottom hidden md:table-cell whitespace-nowrap">Registry</th>
+                  <th className="px-1.5 py-3 text-center align-bottom hidden md:table-cell max-w-[4rem] leading-tight" title="Human checked document">
+                    <span className="block tracking-normal">Human</span>
+                    <span className="block opacity-70 font-bold normal-case text-[6px]">check</span>
+                  </th>
+                  <th className="px-1.5 py-3 text-center align-bottom hidden md:table-cell max-w-[4rem] leading-tight" title="Analysis verified">
+                    <span className="block tracking-normal">Analysis</span>
+                    <span className="block opacity-70 font-bold normal-case text-[6px]">verified</span>
+                  </th>
+                  <th className="px-1.5 py-3 text-center align-bottom hidden md:table-cell whitespace-nowrap" title="Reader intel (info bits)">
+                    Intel
+                  </th>
+                  <th className="px-1.5 py-3 text-center align-bottom hidden md:table-cell whitespace-nowrap" title="Reader timeline / events">
+                    Events
+                  </th>
+                  <th className="px-1.5 py-3 text-center align-bottom hidden md:table-cell whitespace-nowrap">KG</th>
+                  <th
+                    className="relative px-2 py-3 pr-4 text-left align-bottom min-w-0 box-border"
+                    style={{ width: importanceColPx, maxWidth: importanceColPx, minWidth: importanceColPx }}
+                  >
+                    <span className="pointer-events-none">Importance</span>
+                    <ColumnResizeHandle
+                      isDarkMode={isDarkMode}
+                      onPointerDown={(e) => beginResize('importance', e.clientX)}
+                      onDoubleClick={() => {
+                        setImportanceColPx(DEFAULT_IMPORTANCE_COL_PX);
+                        importanceColPxRef.current = DEFAULT_IMPORTANCE_COL_PX;
+                        persistLibraryColumnWidths(fileColPxRef.current, DEFAULT_IMPORTANCE_COL_PX);
+                      }}
+                    />
+                  </th>
+                  <th className="px-3 sm:px-4 py-3 text-right align-bottom whitespace-nowrap">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {filteredDocs.map(doc => (
                   <LibraryRow 
                     key={doc.id} 
-                    doc={doc} 
+                    doc={doc}
+                    vaultNumber={vaultNumberByDocId.get(doc.id) ?? 0}
                     onSelect={onSelect} 
                     onFullPipeline={onFullPipeline}
                     onUpdateDoc={onUpdateDoc}
                     nlpRunningDocId={nlpRunningDocId}
                     runAiRunningDocId={runAiRunningDocId}
                     runAiProgress={runAiProgress}
-                    isDarkMode={isDarkMode} 
+                    isDarkMode={isDarkMode}
+                    fileColumnWidthPx={fileColPx}
                   />
                 ))}
               </tbody>

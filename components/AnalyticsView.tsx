@@ -3,8 +3,9 @@ import {
   BarChart3, ShieldAlert, User, Users, Globe, Building, BookOpen, Fingerprint, 
   Calendar, Hash, Activity, Zap, TrendingUp, Search, UserPlus, FileSearch, FileText, ShieldCheck, Trash2 
 } from 'lucide-react';
-import { DocumentData, ManualSignal, ForensicWiki } from '../types';
+import { DocumentData, ManualSignal, ForensicWiki, PoliticalLean } from '../types';
 import { GeminiService } from '../services/geminiService';
+import { suppressionsAfterRemovingSignal } from '../utils/reprocessSuppressions';
 
 interface Props {
   documents: DocumentData[];
@@ -19,6 +20,12 @@ const nameToColor = (name: string, index: number): string => {
   for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
   const hue = h % 360;
   return `hsl(${hue}, 65%, 52%)`;
+};
+
+const LEAN_DOT_CLASS: Record<Exclude<PoliticalLean, 'None'>, string> = {
+  Left: 'bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.9)] ring-1 ring-white/90 dark:ring-slate-950/80',
+  Center: 'bg-slate-300 dark:bg-slate-400 shadow-[0_0_5px_rgba(148,163,184,0.85)] ring-1 ring-white/90 dark:ring-slate-950/80',
+  Right: 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.9)] ring-1 ring-white/90 dark:ring-slate-950/80',
 };
 
 const AnalyticsView: React.FC<Props> = ({ documents, wikis, isDarkMode, onUpdateDoc }) => {
@@ -40,7 +47,11 @@ const AnalyticsView: React.FC<Props> = ({ documents, wikis, isDarkMode, onUpdate
     cleanupPreview.forEach(({ doc, toRemove }) => {
       const ids = new Set(toRemove.map(s => s.id));
       const kept = (doc.manualSignals ?? []).filter(s => !ids.has(s.id));
-      onUpdateDoc({ ...doc, manualSignals: kept });
+      let nextSuppress = doc.reprocessSuppressions;
+      for (const s of toRemove) {
+        nextSuppress = suppressionsAfterRemovingSignal(nextSuppress, s);
+      }
+      onUpdateDoc({ ...doc, manualSignals: kept, reprocessSuppressions: nextSuppress });
     });
     setCleanupPreview(null);
   };
@@ -114,6 +125,32 @@ const AnalyticsView: React.FC<Props> = ({ documents, wikis, isDarkMode, onUpdate
     const keywordMap: Record<string, number> = {};
     documents.forEach(doc => doc.hotWords.forEach(hw => keywordMap[hw.word] = (keywordMap[hw.word] || 0) + hw.count));
     return Object.entries(keywordMap).sort((a, b) => b[1] - a[1]).slice(0, 15);
+  }, [documents]);
+
+  const autoDetectedLeanLedger = useMemo(() => {
+    const items: { kind: 'Publisher' | 'Author' | 'Signal'; name: string; lean: Exclude<PoliticalLean, 'None'>; docTitle: string }[] = [];
+    documents.forEach((doc) => {
+      const docTitle = doc.title?.replace(/^.*[/\\]/, '') ?? doc.id;
+      if (doc.publisher && doc.publisherPoliticalLean && doc.publisherPoliticalLean !== 'None') {
+        items.push({ kind: 'Publisher', name: doc.publisher, lean: doc.publisherPoliticalLean, docTitle });
+      }
+      if (doc.author && doc.authorPoliticalLean && doc.authorPoliticalLean !== 'None') {
+        items.push({ kind: 'Author', name: doc.author, lean: doc.authorPoliticalLean, docTitle });
+      }
+      (doc.manualSignals ?? []).forEach((signal) => {
+        if (signal.autoDetected && signal.value && signal.politicalBias && signal.politicalBias !== 'None') {
+          items.push({ kind: 'Signal', name: signal.value, lean: signal.politicalBias, docTitle });
+        }
+      });
+    });
+    return {
+      items,
+      counts: {
+        Left: items.filter((item) => item.lean === 'Left').length,
+        Center: items.filter((item) => item.lean === 'Center').length,
+        Right: items.filter((item) => item.lean === 'Right').length,
+      },
+    };
   }, [documents]);
 
   return (
@@ -227,6 +264,40 @@ const AnalyticsView: React.FC<Props> = ({ documents, wikis, isDarkMode, onUpdate
                 </div>
               );
             })}
+          </div>
+        </section>
+
+        <section className={`p-8 md:p-10 border rounded-[3rem] ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
+          <div className="flex items-center justify-between gap-4 mb-6 flex-wrap">
+            <div>
+              <h3 className="text-xs font-black uppercase tracking-widest text-indigo-500 flex items-center gap-2"><ShieldCheck size={16} /> Auto-Detected Lean Ledger</h3>
+              <p className="text-[9px] font-black text-slate-500 uppercase">Saved publisher, author, and signal lean markers</p>
+            </div>
+            <div className="flex items-center gap-3 text-[9px] font-black uppercase">
+              {(['Left', 'Center', 'Right'] as const).map((lean) => (
+                <span key={lean} className="inline-flex items-center gap-1.5 text-slate-500">
+                  <span className={`w-2 h-2 rounded-full ${LEAN_DOT_CLASS[lean]}`} />
+                  {lean} {autoDetectedLeanLedger.counts[lean]}
+                </span>
+              ))}
+            </div>
+          </div>
+          <div className="space-y-2 max-h-56 overflow-y-auto scrollbar-hide">
+            {autoDetectedLeanLedger.items.map((item, index) => (
+              <div key={`${item.kind}-${item.name}-${item.docTitle}-${index}`} className={`flex items-center justify-between gap-3 p-3 rounded-xl border ${isDarkMode ? 'bg-slate-950/40 border-slate-800' : 'bg-slate-50 border-slate-100'}`}>
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className={`w-2 h-2 rounded-full flex-shrink-0 ${LEAN_DOT_CLASS[item.lean]}`} />
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold truncate">{item.name}</p>
+                    <p className="text-[8px] font-black uppercase text-slate-500">{item.kind} · {item.lean}</p>
+                  </div>
+                </div>
+                <span className="text-[8px] font-bold text-slate-500 truncate max-w-[10rem]" title={item.docTitle}>{item.docTitle}</span>
+              </div>
+            ))}
+            {autoDetectedLeanLedger.items.length === 0 && (
+              <p className="text-[8px] text-slate-500 uppercase text-center py-8">No saved auto-detected lean markers yet</p>
+            )}
           </div>
         </section>
 
