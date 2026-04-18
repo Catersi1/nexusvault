@@ -11,28 +11,58 @@ function getBaseUrl(): string {
 
 export type LmStudioConnectionResult = { ok: true } | { ok: false; error: string };
 
+function lmStudioFailedFetchHint(baseUsedForFetch: string): string {
+  const viaViteProxy = baseUsedForFetch.includes('/lmstudio');
+  if (viaViteProxy) {
+    return (
+      ' The app is using the Vite proxy (same-origin /lmstudio → 127.0.0.1:1234), so this is usually not CORS. ' +
+      'Start LM Studio, open the **Local Server** tab, start the server on port **1234**, load any model, then open ' +
+      '**http://127.0.0.1:1234/v1/models** in a new tab — you should see JSON. If that fails, LM Studio is not listening. ' +
+      'Restart **npm run dev** after changing **vite.config**.'
+    );
+  }
+  return (
+    ' The browser is calling LM Studio **directly** (not via :3000 proxy). That often fails with “Failed to fetch” because of **CORS**. ' +
+    'Fix: open the app at **http://localhost:3000** or **http://127.0.0.1:3000** and set Local API URL to **http://127.0.0.1:1234/v1** (or localhost:1234) so requests go through the built-in proxy. ' +
+    'Or enable cross-origin access in LM Studio if it offers that. Also confirm **http://127.0.0.1:1234/v1/models** works in a tab.'
+  );
+}
+
 /** Check if the LM Studio server is reachable (GET /v1/models). */
 export async function checkLmStudioConnection(): Promise<LmStudioConnectionResult> {
   const base = getBaseUrl();
   if (!base) return { ok: false, error: 'No API URL configured' };
+  const modelsUrl = `${base}/models`;
   try {
-    const res = await fetch(`${base}/models`, {
+    const res = await fetch(modelsUrl, {
       method: 'GET',
       headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(12_000),
     });
+    const text = await res.text();
     if (!res.ok) {
-      const text = await res.text();
-      return { ok: false, error: `HTTP ${res.status}: ${text.slice(0, 80)}` };
+      try {
+        const j = JSON.parse(text) as { error?: { message?: string } };
+        const fromLmOrProxy = j?.error?.message?.trim();
+        if (fromLmOrProxy) {
+          return { ok: false, error: `${fromLmOrProxy} (HTTP ${res.status})` };
+        }
+      } catch {
+        /* plain text / HTML body */
+      }
+      return { ok: false, error: `HTTP ${res.status}: ${text.slice(0, 120)}${text.length > 120 ? '…' : ''}` };
     }
-    await res.json(); // ensure valid response
+    try {
+      JSON.parse(text);
+    } catch {
+      return { ok: false, error: 'LM Studio returned non-JSON (is Local Server using this port?)' };
+    }
     return { ok: true };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    const isFailedFetch = /failed to fetch|network error|load failed/i.test(msg) || (e instanceof TypeError && msg.includes('fetch'));
-    const hint = isFailedFetch
-      ? ' — Is LM Studio running with Local Server enabled? If yes, the server may be blocking browser requests (CORS). Try the same URL in a new tab or run the app from the same host.'
-      : '';
+    const isFailedFetch =
+      /failed to fetch|network error|load failed/i.test(msg) || (e instanceof TypeError && msg.includes('fetch'));
+    const hint = isFailedFetch ? lmStudioFailedFetchHint(base) : '';
     return { ok: false, error: msg + hint };
   }
 }

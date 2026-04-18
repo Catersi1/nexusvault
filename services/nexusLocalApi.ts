@@ -8,13 +8,21 @@ export function getNexusLocalApiUrl(): string {
   return localStorage.getItem(NEXUS_LOCAL_API_URL_KEY) || NEXUS_LOCAL_API_URL_DEFAULT;
 }
 
-/** Base URL to use for LM Studio requests. In dev, if the configured URL is localhost:1234, use the Vite proxy (same-origin) to avoid CORS. */
+/** App served on loopback port 3000 (Vite dev or preview) — `/lmstudio` is proxied to LM Studio. */
+function isNexusViteOnPort3000(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname.toLowerCase();
+  const loopback = host === 'localhost' || host === '127.0.0.1';
+  return loopback && window.location.port === '3000';
+}
+
+/** Base URL to use for LM Studio requests. On local Vite :3000, if settings point at :1234, use same-origin `/lmstudio` proxy (avoids CORS). */
 export function getEffectiveLmStudioBaseUrl(): string {
   const raw = getNexusLocalApiUrl().replace(/\/$/, '');
   if (typeof window === 'undefined') return raw;
   const normalized = raw.replace(/\/v1$/, '').toLowerCase();
   const isLocal1234 = normalized === 'http://localhost:1234' || normalized === 'http://127.0.0.1:1234';
-  if (isLocal1234 && window.location.origin.includes('localhost:3000')) {
+  if (isLocal1234 && isNexusViteOnPort3000()) {
     return `${window.location.origin}/lmstudio/v1`;
   }
   return raw;

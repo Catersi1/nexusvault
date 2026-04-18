@@ -1,0 +1,132 @@
+
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DocuMind PRO</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f8fafc;
+      overscroll-behavior-y: none;
+    }
+    .font-mono {
+      font-family: 'JetBrains+Mono', monospace;
+    }
+    .scrollbar-hide::-webkit-scrollbar {
+      display: none;
+    }
+    .scrollbar-hide {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    /* Desktop-optimized layout */
+    #root { min-height: 100vh; }
+    .scrollbar-hide::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scrollbar-hide::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+    .scrollbar-hide::-webkit-scrollbar-track { background: transparent; }
+  </style>
+
+<script type="importmap">
+{
+  "imports": {
+    "react": "https://esm.sh/react@^19.2.4",
+    "lucide-react": "https://esm.sh/lucide-react@^0.563.0",
+    "react/": "https://esm.sh/react@^19.2.4/",
+    "@google/genai": "https://esm.sh/@google/genai@^1.40.0",
+    "react-dom/": "https://esm.sh/react-dom@^19.2.4/"
+  }
+}
+</script>
+  <script type="module" crossorigin src="/assets/index-Wb5GMm5r.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-CIGW-MKW.css">
+</head>
+<body class="text-slate-900 h-full overflow-hidden">
+  <div id="root" class="h-full flex items-center justify-center bg-slate-950 text-white">
+    <div class="text-center p-8">
+      <p class="text-sm font-semibold uppercase tracking-widest text-slate-400">Loading DocuMind Nexus…</p>
+      <p class="text-xs text-slate-500 mt-2">If this doesn’t change, run <code class="bg-slate-800 px-2 py-1 rounded">npm run dev</code> and open <code class="bg-slate-800 px-2 py-1 rounded">http://127.0.0.1:3000</code> (avoid opening this file from Finder — use the dev server).</p>
+    </div>
+  </div>
+  <script>
+    (function() {
+      if (window.location.protocol === 'file:') {
+        var root = document.getElementById('root');
+        if (root) root.innerHTML = '<div class="text-center p-8 max-w-lg"><h1 class="text-lg font-black text-white uppercase tracking-widest mb-4">Use the dev server</h1><p class="text-slate-400 text-sm mb-6">This app cannot run by opening the HTML file directly. In a terminal run:</p><pre class="bg-slate-800 text-left p-4 rounded-lg text-indigo-300 text-xs overflow-x-auto mb-4">npm run dev</pre><p class="text-slate-500 text-xs">Then open <strong class="text-white">http://localhost:3000</strong> in your browser.</p></div>';
+        return;
+      }
+      var loadError = null;
+      window.addEventListener('error', function(ev) {
+        if (ev.message && !loadError) loadError = ev.message + (ev.filename ? ' at ' + ev.filename : '');
+      }, true);
+      setTimeout(function() {
+        var root = document.getElementById('root');
+        if (!root) return;
+        var first = root.querySelector && root.querySelector('p');
+        if (first && first.textContent && first.textContent.indexOf('Loading DocuMind') !== -1) {
+          var errBlock = loadError ? '<pre class="bg-slate-800 text-left p-3 rounded-lg text-rose-300 text-xs overflow-auto max-h-32 mb-4">' + String(loadError).replace(/</g, '&lt;') + '</pre>' : '';
+          root.innerHTML = '<div class="text-center p-8 max-w-lg mx-auto"><p class="text-sm font-semibold uppercase tracking-widest text-amber-400 mb-4">Still loading?</p>' + errBlock + '<p class="text-slate-400 text-sm mb-4">The app may not have started. Try:</p><ol class="text-left text-slate-400 text-sm list-decimal list-inside space-y-2 mb-6"><li>Run <code class="bg-slate-800 px-2 py-1 rounded text-indigo-300">npm run dev</code> in the project folder</li><li>Open <strong class="text-white">http://localhost:3000</strong> (not file://)</li><li>Hard refresh: Ctrl+Shift+R (Windows/Linux) or Cmd+Shift+R (Mac)</li><li>Open Developer Tools (F12) → Console and check for red errors</li></ol><p class="text-slate-500 text-xs">If you see script errors in the console, share them to debug.</p><button onclick="location.reload()" class="mt-6 px-6 py-2 bg-indigo-600 rounded-lg text-sm font-semibold">Reload page</button></div>';
+        }
+      }, 10000);
+    })();
+  </script>
+<!-- react-force-graph 3D path expects AFRAME + THREE; we only use ForceGraph2D so shim both -->
+<script>
+  (function() {
+    function vec2() {
+      return { x: 0, y: 0, set: function() { return this; }, copy: function() { return this; }, sub: function() { return this; }, distanceTo: function() { return 0; } };
+    }
+    function vec3() {
+      return {
+        x: 0, y: 0, z: 0,
+        set: function() { return this; },
+        copy: function() { return this; },
+        sub: function() { return this; },
+        setLength: function() { return this; },
+        distanceTo: function() { return 0; },
+        add: function() { return this; },
+        getWorldPosition: function() { return this; }
+      };
+    }
+    function quat() {
+      return { x: 0, y: 0, z: 0, w: 1, set: function() { return this; }, copy: function() { return this; } };
+    }
+    function box3() {
+      var min = vec3(), max = vec3();
+      return {
+        min: min, max: max,
+        setFromObject: function() { return this; },
+        getSize: function() { return vec3(); },
+        getCenter: function() { return vec3(); }
+      };
+    }
+    var noop = function() { return noop; };
+    noop.x = 0; noop.y = 0; noop.z = 0; noop.w = 1;
+    function noopCtor() {
+      return new Proxy({}, { get: function() { return noop; } });
+    }
+    var T = {
+      Vector2: vec2,
+      Vector3: vec3,
+      Quaternion: quat,
+      Box3: box3,
+      Object3D: function() { this.position = vec3(); }
+    };
+    window.THREE = window.THREE || new Proxy(T, {
+      get: function(t, k) { return t[k] !== undefined ? t[k] : noopCtor; }
+    });
+    window.AFRAME = window.AFRAME || {
+      registerComponent: function() {},
+      registerPrimitive: function() {},
+      components: {},
+      registerSystem: function() {},
+      scenes: [{}]
+    };
+  })();
+</script>
+</body>
+</html>

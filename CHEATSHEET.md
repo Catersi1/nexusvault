@@ -85,7 +85,7 @@ npm run preview  # Serve dist/ locally (default port 4173)
   npm run neo4j-bridge
   ```
   Or one-off: `NEO4J_PASSWORD=yourpass npm run neo4j-bridge`
-  Default HTTP: `http://127.0.0.1:4747`. **Dev (port 3000):** empty or `127.0.0.1:4747` in Settings — the app still calls **`/neo4j-bridge`** (Vite proxy) so CORS does not block. **Neo4j connection status** persists in localStorage; **last sidebar tab** persists on reload (`nexus_active_tab`).
+  Default HTTP: `http://127.0.0.1:4747`. **Dev or `vite preview` (port 3000):** empty or `127.0.0.1:4747` in Settings — the app calls **`/neo4j-bridge`** (Vite proxy → 4747) so the browser stays same-origin. **Neo4j connection status** persists in localStorage; **last sidebar tab** persists on reload (`nexus_active_tab`).
 - **Auto-sync:** Settings → Neo4j → enable **Automatically sync vault to Neo4j** — ~50s after you stop editing, the app pushes the vault (bridge must stay running).
 - **Canvas:** Select rows → **Open on Canvas** merges those nodes and internal links into the forensic Canvas tab.
 - **Vault + RAG mirror:** **Settings → Neo4j bridge → Push vault + RAG to Neo4j** calls `POST /sync/nexus-vault` and sends documents (excerpts), Case Logic RAG text, **embedded RAG chunks** from IndexedDB (after Re-embed), wikis, manual signals, intel bits, case notes, and the serialized knowledge graph. In Neo4j: `NexusDocument`, `NexusRagEntry`, `NexusVectorChunk`, `NexusWiki`, `NexusCaseNote`, `NexusManualSignal`, `NexusInformationBit`, plus `GraphNode` / `GRAPH_REL` and `EVIDENCE_IN` / `FROM_DOCUMENT` / `SUPPORTS_DOCUMENT` links.

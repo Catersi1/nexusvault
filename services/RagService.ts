@@ -57,8 +57,12 @@ async function embedTextsLmStudio(inputs: string[]): Promise<number[][]> {
     });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
+    const viaProxy = url.includes('/lmstudio/');
+    const hint = viaProxy
+      ? ' (Requests use the Vite proxy → 127.0.0.1:1234. If LM Studio runs on another port, set Local API URL in Settings to that full URL, e.g. http://127.0.0.1:1235/v1.)'
+      : '';
     throw new Error(
-      `Cannot reach LM Studio embeddings (${url}). Is the server running? ${msg}`
+      `Cannot reach LM Studio embeddings (${url}). Is the server running? ${msg}${hint}`
     );
   }
 

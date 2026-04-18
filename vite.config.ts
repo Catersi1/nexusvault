@@ -113,6 +113,57 @@ export default defineConfig(({ mode }) => {
       (env.VITE_XENOVA_FILES_DIR && env.VITE_XENOVA_FILES_DIR.trim()) ||
       path.join(os.homedir(), 'Downloads', 'xenova');
 
+    const neo4jBridgeProxy = {
+      target: 'http://127.0.0.1:4747',
+      changeOrigin: true,
+      rewrite: (path: string) => path.replace(/^\/neo4j-bridge/, ''),
+      timeout: 300_000,
+      proxyTimeout: 300_000,
+      configure(proxy: { on: (ev: string, fn: (...args: unknown[]) => void) => void }) {
+        proxy.on('error', (err: NodeJS.ErrnoException, _req: unknown, res: unknown) => {
+          const out = res as ServerResponse | undefined;
+          if (!out || typeof out.writeHead !== 'function' || out.writableEnded) return;
+          try {
+            const code = err?.code;
+            const msg =
+              code === 'ECONNREFUSED' || code === 'ECONNRESET'
+                ? 'Neo4j bridge is not running on 127.0.0.1:4747. In a terminal: NEO4J_PASSWORD=yourpass npm run neo4j-bridge (Neo4j must be running first).'
+                : `Neo4j bridge proxy error: ${err?.message || String(err)}`;
+            out.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
+            out.end(JSON.stringify({ ok: false, error: msg }));
+          } catch {
+            /* ignore */
+          }
+        });
+      },
+    };
+
+    const lmStudioProxy = {
+      target: 'http://127.0.0.1:1234',
+      changeOrigin: true,
+      rewrite: (path: string) => path.replace(/^\/lmstudio/, ''),
+      /** Large vault re-embed batches can take minutes. */
+      timeout: 600_000,
+      proxyTimeout: 600_000,
+      configure(proxy: { on: (ev: string, fn: (...args: unknown[]) => void) => void }) {
+        proxy.on('error', (err: NodeJS.ErrnoException, _req: unknown, res: unknown) => {
+          const out = res as ServerResponse | undefined;
+          if (!out || typeof out.writeHead !== 'function' || out.writableEnded) return;
+          try {
+            const code = err?.code;
+            const msg =
+              code === 'ECONNREFUSED' || code === 'ECONNRESET'
+                ? 'LM Studio is not reachable on 127.0.0.1:1234. Open LM Studio, load an embedding-capable model, enable Local Server on port 1234, then retry. Quick check: open http://127.0.0.1:1234/v1/models in your browser.'
+                : `LM Studio proxy error: ${err?.message || String(err)}`;
+            out.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
+            out.end(JSON.stringify({ error: { message: msg } }));
+          } catch {
+            /* ignore */
+          }
+        });
+      },
+    };
+
     return {
       server: {
         port: 3000,
@@ -121,41 +172,18 @@ export default defineConfig(({ mode }) => {
         strictPort: true, // always use 3000 so your library data stays (storage is per-URL/port)
         proxy: {
           // Avoid CORS: browser talks to same origin, Vite forwards to LM Studio
-          '/lmstudio': {
-            target: 'http://127.0.0.1:1234',
-            changeOrigin: true,
-            rewrite: (path) => path.replace(/^\/lmstudio/, ''),
-          },
-          // Neo4j HTTP bridge (npm run neo4j-bridge, default port 4747)
-          '/neo4j-bridge': {
-            target: 'http://127.0.0.1:4747',
-            changeOrigin: true,
-            rewrite: (path) => path.replace(/^\/neo4j-bridge/, ''),
-            /** When the bridge is down, default proxy behavior is HTTP 500 + opaque body → "Internal Server Error" in the UI. */
-            configure(proxy) {
-              proxy.on('error', (err: NodeJS.ErrnoException, _req, res) => {
-                const out = res as ServerResponse | undefined;
-                if (!out || typeof out.writeHead !== 'function' || out.writableEnded) return;
-                try {
-                  const code = err?.code;
-                  const msg =
-                    code === 'ECONNREFUSED' || code === 'ECONNRESET'
-                      ? 'Neo4j bridge is not running on 127.0.0.1:4747. In a terminal: NEO4J_PASSWORD=yourpass npm run neo4j-bridge (Neo4j must be running first).'
-                      : `Neo4j bridge proxy error: ${err?.message || String(err)}`;
-                  out.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
-                  out.end(JSON.stringify({ ok: false, error: msg }));
-                } catch {
-                  /* ignore */
-                }
-              });
-            },
-          },
+          '/lmstudio': lmStudioProxy,
+          '/neo4j-bridge': neo4jBridgeProxy,
         },
       },
       preview: {
         port: 3000,
         host: '127.0.0.1',
         strictPort: true,
+        proxy: {
+          '/lmstudio': lmStudioProxy,
+          '/neo4j-bridge': neo4jBridgeProxy,
+        },
       },
       plugins: [serveXenovaDownloadsDir(xenovaDir), react()],
       define: {

@@ -380,7 +380,7 @@ const SettingsView: React.FC<Props> = ({
                <Network size={18} /> Neo4j bridge (Graph library)
              </h3>
              <p className="text-[10px] text-slate-500 mb-4">
-               The browser cannot speak Bolt directly. Run <code className="font-mono bg-slate-800/50 px-1 rounded">NEO4J_PASSWORD=… npm run neo4j-bridge</code> on this machine (Neo4j must be running). <strong>Dev:</strong> if the URL is empty or <code className="font-mono">127.0.0.1:4747</code>, requests automatically use the Vite proxy <code className="font-mono">/neo4j-bridge</code> (fixes “Failed to fetch”). Connection status is saved and shown here after you test or after auto-sync. Optional API key if <code className="font-mono">NEO4J_BRIDGE_API_KEY</code> is set on the bridge.
+               The browser cannot speak Bolt directly. Run <code className="font-mono bg-slate-800/50 px-1 rounded">NEO4J_PASSWORD=… npm run neo4j-bridge</code> on this machine (Neo4j must be running). <strong>Dev / preview on port 3000:</strong> if the URL is empty or <code className="font-mono">127.0.0.1:4747</code>, requests use the Vite proxy <code className="font-mono">/neo4j-bridge</code> (avoids CORS). Connection status is saved and shown here after you test or after auto-sync. Optional API key if <code className="font-mono">NEO4J_BRIDGE_API_KEY</code> is set on the bridge.
              </p>
              <div className="flex flex-col sm:flex-row flex-wrap gap-4">
                <div className="flex-1 min-w-[220px]">

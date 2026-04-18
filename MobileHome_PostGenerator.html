@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Mobile Home FB Post Generator</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', Arial, sans-serif; background: #f0f2f5; min-height: 100vh; }
+  .header { background: linear-gradient(135deg, #1877f2 0%, #0d5dbf 100%); color: white; padding: 20px 32px; display: flex; align-items: center; gap: 14px; }
+  .header-icon { font-size: 28px; }
+  .header h1 { font-size: 22px; font-weight: 700; }
+  .header p { font-size: 13px; opacity: 0.85; margin-top: 2px; }
+  .container { max-width: 1100px; margin: 0 auto; padding: 28px 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  @media(max-width: 768px) { .container { grid-template-columns: 1fr; } }
+  .card { background: white; border-radius: 12px; padding: 24px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+  .card h2 { font-size: 16px; font-weight: 700; color: #1c1e21; margin-bottom: 18px; display: flex; align-items: center; gap: 8px; }
+  .form-group { margin-bottom: 14px; }
+  label { display: block; font-size: 12px; font-weight: 600; color: #606770; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 5px; }
+  input, select, textarea { width: 100%; padding: 10px 12px; border: 1.5px solid #ddd; border-radius: 8px; font-size: 14px; color: #1c1e21; transition: border-color 0.2s; outline: none; }
+  input:focus, select:focus, textarea:focus { border-color: #1877f2; }
+  textarea { resize: vertical; min-height: 70px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+  .btn { width: 100%; padding: 13px; border: none; border-radius: 8px; font-size: 15px; font-weight: 700; cursor: pointer; transition: all 0.2s; margin-top: 8px; }
+  .btn-primary { background: #1877f2; color: white; }
+  .btn-primary:hover { background: #0d5dbf; transform: translateY(-1px); }
+  .btn-copy { background: #42b883; color: white; padding: 8px 16px; width: auto; font-size: 13px; border-radius: 6px; border: none; cursor: pointer; font-weight: 600; }
+  .btn-copy:hover { background: #36a472; }
+  .btn-copy.copied { background: #28a745; }
+  .post-tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+  .tab { padding: 7px 14px; border-radius: 20px; border: 2px solid #ddd; background: white; cursor: pointer; font-size: 13px; font-weight: 600; color: #606770; transition: all 0.2s; }
+  .tab.active { border-color: #1877f2; background: #e7f0ff; color: #1877f2; }
+  .post-box { background: #f8f9fa; border: 1.5px solid #e4e6ea; border-radius: 10px; padding: 16px; position: relative; min-height: 160px; }
+  .post-text { font-size: 14px; line-height: 1.7; color: #1c1e21; white-space: pre-wrap; word-break: break-word; }
+  .post-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
+  .hashtags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #e4e6ea; }
+  .hashtag { background: #e7f0ff; color: #1877f2; padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; }
+  .photo-reminder { background: #fff8e7; border: 1.5px solid #ffd166; border-radius: 8px; padding: 12px 14px; margin-top: 14px; font-size: 13px; color: #7d5a00; }
+  .photo-reminder strong { display: block; margin-bottom: 4px; }
+  .empty-state { text-align: center; color: #bcc0c4; padding: 40px 20px; font-size: 14px; }
+  .empty-state .icon { font-size: 40px; margin-bottom: 10px; }
+  .post-type-badge { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 10px; }
+  .badge-new { background: #e3f9e5; color: #2d6a4f; }
+  .badge-deal { background: #ffe8d6; color: #c1440e; }
+  .badge-featured { background: #e7f0ff; color: #0d5dbf; }
+  .badge-openhouse { background: #f3e8ff; color: #6a0dad; }
+  .contact-strip { background: #1877f2; color: white; border-radius: 8px; padding: 10px 14px; margin-top: 12px; font-size: 13px; display: flex; gap: 16px; flex-wrap: wrap; }
+  .contact-strip span { display: flex; align-items: center; gap: 4px; }
+  .char-count { font-size: 11px; color: #9ca3af; text-align: right; margin-top: 4px; }
+  .calc-box { background: #eef7f0; border: 1.5px solid #42b883; border-radius: 10px; padding: 14px 16px; margin-top: 14px; }
+  .calc-box h3 { font-size: 13px; font-weight: 700; color: #2d6a4f; margin-bottom: 10px; }
+  .calc-result { font-size: 22px; font-weight: 800; color: #1a5c38; margin-top: 6px; }
+  .calc-detail { font-size: 12px; color: #4a7c59; margin-top: 2px; }
+  .section-divider { border: none; border-top: 1.5px dashed #e4e6ea; margin: 14px 0; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useCallback } = React;
+
+const POST_TYPES = [
+  { id: 'new', label: '🏠 New Listing', badge: 'badge-new', badgeText: 'New Listing' },
+  { id: 'deal', label: '💰 Price Drop', badge: 'badge-deal', badgeText: 'Hot Deal' },
+  { id: 'featured', label: '⭐ Featured', badge: 'badge-featured', badgeText: 'Featured Model' },
+  { id: 'openhouse', label: '📅 Open House', badge: 'badge-openhouse', badgeText: 'Open House' },
+];
+
+const HASHTAG_SETS = {
+  base: ['#OklahomaHomes', '#MobileHomes', '#AffordableHomes', '#OKCRealEstate', '#Oklahoma', '#HomeForSale'],
+  new: ['#NewListing', '#JustListed', '#MoveInReady', '#HomeOwnership'],
+  deal: ['#PriceDrop', '#HotDeal', '#AffordableLiving', '#DealAlert', '#BudgetFriendly'],
+  featured: ['#FeaturedHome', '#DreamHome', '#HomeGoals', '#ModernLiving'],
+  openhouse: ['#OpenHouse', '#ComeAndSee', '#TourToday', '#ScheduleATour'],
+};
+
+function calcMonthlyPayment(price, downPct, ratePct, years) {
+  const p = parseFloat((price || '0').replace(/,/g, '')) * (1 - (parseFloat(downPct) || 10) / 100);
+  const r = (parseFloat(ratePct) || 8.99) / 100 / 12;
+  const n = (parseInt(years) || 20) * 12;
+  if (p <= 0 || r <= 0) return null;
+  const pmt = p * (r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
+  return isNaN(pmt) ? null : Math.round(pmt);
+}
+
+function generatePost(form, type) {
+  const { model, price, beds, baths, sqft, location, features, offer, contact, phone, openDate, openTime, downPct, rate, termYears } = form;
+  if (!model && !price) return '';
+
+  const priceStr = price ? `$${Number(price.replace(/,/g,'')).toLocaleString()}` : '[Price]';
+  const loc = location || 'Oklahoma City, OK';
+  const featureLines = features ? features.split('\n').filter(Boolean).map(f => `✅ ${f.trim()}`).join('\n') : '';
+  const offerLine = offer ? `\n🎁 Special Offer: ${offer}` : '';
+  const contactLine = contact ? `\n📲 Contact: ${contact}` : '';
+  const phoneLine = phone ? ` | 📞 ${phone}` : '';
+
+  const specs = [beds && `🛏️ ${beds} Bed`, baths && `🚿 ${baths} Bath`, sqft && `📐 ${sqft} sq ft`]
+    .filter(Boolean).join('  ');
+  const monthly = calcMonthlyPayment(price, downPct, rate, termYears);
+  const paymentLine = monthly ? `\n💳 Est. Payment: ~$${monthly.toLocaleString()}/mo (${downPct || 10}% down, ${rate || '8.99'}% APR, ${termYears || 20} yrs)` : '';
+
+  switch(type) {
+    case 'new':
+      return `🏠 NEW LISTING — ${model || 'Beautiful Mobile Home'} in ${loc}!
+
+${specs}
+💰 Price: ${priceStr}${paymentLine}
+${featureLines ? '\n' + featureLines : ''}${offerLine}
+
+This gorgeous home is move-in ready and waiting for the right family. Whether you're a first-time buyer or looking to downsize, this one checks all the boxes! 🏡✨${contactLine}${phoneLine}
+
+📩 Message us or comment below to schedule your private tour TODAY!`;
+
+    case 'deal':
+      return `🔥 PRICE DROP ALERT — Don't Miss This Deal!
+
+${model || 'Stunning Mobile Home'} | ${loc}
+${specs}
+💵 NOW: ${priceStr}${paymentLine}
+${featureLines ? '\n' + featureLines : ''}${offerLine}
+
+This is one of the BEST values on the market right now. At this price, it won't last long — serious buyers only! 🏃‍♂️💨${contactLine}${phoneLine}
+
+💬 Drop a "Interested!" below or DM us to get more info. Act fast! ⏰`;
+
+    case 'featured':
+      return `⭐ FEATURED HOME OF THE WEEK ⭐
+
+${model || 'Premium Mobile Home'}
+📍 ${loc}
+${specs}
+💰 ${priceStr}${paymentLine}
+${featureLines ? '\n' + featureLines : ''}${offerLine}
+
+We hand-picked this one because it truly stands out — from the layout to the finishes, this home delivers quality and comfort at an unbeatable price. Come see why our clients love it! 😍🏡${contactLine}${phoneLine}
+
+📞 Call or message us to schedule your tour — slots are filling up fast!`;
+
+    case 'openhouse':
+      return `📅 OPEN HOUSE — Come See It In Person!
+
+🏠 ${model || 'Beautiful Mobile Home'}
+📍 ${loc}
+${specs}
+💰 ${priceStr}${paymentLine}
+${openDate ? `\n📆 Date: ${openDate}` : ''}${openTime ? `\n⏰ Time: ${openTime}` : ''}
+${featureLines ? '\n' + featureLines : ''}${offerLine}
+
+No appointment needed — just show up and explore your future home! Our team will be on-site to answer all your questions and walk you through every detail. 🙌${contactLine}${phoneLine}
+
+❤️ Like & Share so your friends and family don't miss out!`;
+
+    default: return '';
+  }
+}
+
+function getHashtags(type, customLocation) {
+  const tags = [...HASHTAG_SETS.base, ...(HASHTAG_SETS[type] || [])];
+  if (customLocation && customLocation.toLowerCase().includes('edmond')) tags.push('#Edmond');
+  if (customLocation && customLocation.toLowerCase().includes('moore')) tags.push('#MooreOK');
+  if (customLocation && customLocation.toLowerCase().includes('norman')) tags.push('#NormanOK');
+  return tags;
+}
+
+function App() {
+  const [form, setForm] = useState({
+    model: '', price: '', beds: '', baths: '', sqft: '',
+    location: 'Oklahoma City, OK', features: '', offer: '',
+    contact: '', phone: '', openDate: '', openTime: '',
+    downPct: '10', rate: '8.99', termYears: '20'
+  });
+  const [activeType, setActiveType] = useState('new');
+  const [generated, setGenerated] = useState(null);
+  const [copied, setCopied] = useState(false);
+
+  const handleChange = e => {
+    setForm(f => ({ ...f, [e.target.name]: e.target.value }));
+    if (generated) setGenerated(null);
+  };
+
+  const handleGenerate = () => {
+    const post = generatePost(form, activeType);
+    const hashtags = getHashtags(activeType, form.location);
+    setGenerated({ post, hashtags, type: activeType });
+    setCopied(false);
+  };
+
+  const handleCopy = () => {
+    if (!generated) return;
+    const full = generated.post + '\n\n' + generated.hashtags.join(' ');
+    navigator.clipboard.writeText(full).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  };
+
+  const activeTypeObj = POST_TYPES.find(t => t.id === activeType);
+  const totalChars = generated ? (generated.post.length + generated.hashtags.join(' ').length + 2) : 0;
+
+  return (
+    <>
+      <div className="header">
+        <div className="header-icon">🏠</div>
+        <div>
+          <h1>Mobile Home Facebook Post Generator</h1>
+          <p>Create scroll-stopping listings for your Facebook Page & Marketplace in seconds</p>
+        </div>
+      </div>
+      <div className="container">
+        {/* LEFT: Form */}
+        <div className="card">
+          <h2>📝 Listing Details</h2>
+          <div className="form-group">
+            <label>Home Model / Series Name</label>
+            <input name="model" value={form.model} onChange={handleChange} placeholder="e.g. Singlewide 16×76, The Magnolia, Legacy Series" />
+          </div>
+          <div className="row">
+            <div className="form-group">
+              <label>Price ($)</label>
+              <input name="price" value={form.price} onChange={handleChange} placeholder="e.g. 89,900" />
+            </div>
+            <div className="form-group">
+              <label>Location / City</label>
+              <input name="location" value={form.location} onChange={handleChange} placeholder="Oklahoma City, OK" />
+            </div>
+          </div>
+          {/* Payment Calculator */}
+          {(() => {
+            const monthly = calcMonthlyPayment(form.price, form.downPct, form.rate, form.termYears);
+            const loanAmt = form.price ? Math.round(parseFloat((form.price||'0').replace(/,/g,'')) * (1 - (parseFloat(form.downPct)||10)/100)) : 0;
+            return (
+              <div className="calc-box">
+                <h3>💳 Monthly Payment Calculator</h3>
+                <div className="row3">
+                  <div className="form-group">
+                    <label>Down Payment %</label>
+                    <select name="downPct" value={form.downPct} onChange={handleChange}>
+                      {['5','10','15','20','25','30'].map(v => <option key={v} value={v}>{v}%</option>)}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label>Interest Rate %</label>
+                    <input name="rate" value={form.rate} onChange={handleChange} placeholder="8.99" />
+                  </div>
+                  <div className="form-group">
+                    <label>Loan Term (yrs)</label>
+                    <select name="termYears" value={form.termYears} onChange={handleChange}>
+                      {['10','15','20','25','30'].map(v => <option key={v} value={v}>{v} yrs</option>)}
+                    </select>
+                  </div>
+                </div>
+                {monthly ? (
+                  <>
+                    <div className="calc-result">~${monthly.toLocaleString()}/mo</div>
+                    <div className="calc-detail">Loan: ${loanAmt.toLocaleString()} · {form.downPct}% down · {form.rate}% APR · {form.termYears} years · Auto-added to post ✓</div>
+                  </>
+                ) : (
+                  <div className="calc-detail">Enter a price above to see estimated monthly payment</div>
+                )}
+              </div>
+            );
+          })()}
+          <hr className="section-divider" />
+          <div className="row3">
+            <div className="form-group">
+              <label>Bedrooms</label>
+              <select name="beds" value={form.beds} onChange={handleChange}>
+                <option value="">—</option>
+                {[1,2,3,4,5].map(n => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </div>
+            <div className="form-group">
+              <label>Bathrooms</label>
+              <select name="baths" value={form.baths} onChange={handleChange}>
+                <option value="">—</option>
+                {['1','1.5','2','2.5','3'].map(n => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </div>
+            <div className="form-group">
+              <label>Sq Footage</label>
+              <input name="sqft" value={form.sqft} onChange={handleChange} placeholder="1,200" />
+            </div>
+          </div>
+          <div className="form-group">
+            <label>Key Features (one per line)</label>
+            <textarea name="features" value={form.features} onChange={handleChange} placeholder="Open floor plan&#10;Modern kitchen with island&#10;Master suite with walk-in closet&#10;Energy-efficient windows&#10;Covered porch" />
+          </div>
+          <div className="form-group">
+            <label>Special Offer (optional)</label>
+            <input name="offer" value={form.offer} onChange={handleChange} placeholder="e.g. $0 down with approved credit | Free delivery within 50 miles" />
+          </div>
+          <div className="row">
+            <div className="form-group">
+              <label>Contact Name / Page</label>
+              <input name="contact" value={form.contact} onChange={handleChange} placeholder="Mizael at CasasOklahoma" />
+            </div>
+            <div className="form-group">
+              <label>Phone Number</label>
+              <input name="phone" value={form.phone} onChange={handleChange} placeholder="(405) 000-0000" />
+            </div>
+          </div>
+          {activeType === 'openhouse' && (
+            <div className="row">
+              <div className="form-group">
+                <label>Open House Date</label>
+                <input name="openDate" type="date" value={form.openDate} onChange={handleChange} />
+              </div>
+              <div className="form-group">
+                <label>Open House Time</label>
+                <input name="openTime" value={form.openTime} onChange={handleChange} placeholder="10am – 2pm" />
+              </div>
+            </div>
+          )}
+          <button className="btn btn-primary" onClick={handleGenerate}>✨ Generate Post</button>
+        </div>
+
+        {/* RIGHT: Output */}
+        <div className="card">
+          <h2>📣 Generated Post</h2>
+          <div className="post-tabs">
+            {POST_TYPES.map(t => (
+              <div key={t.id} className={`tab ${activeType === t.id ? 'active' : ''}`} onClick={() => { setActiveType(t.id); setGenerated(null); }}>
+                {t.label}
+              </div>
+            ))}
+          </div>
+
+          {generated ? (
+            <>
+              <div className="post-box">
+                <div className={`post-type-badge ${activeTypeObj.badge}`}>{activeTypeObj.badgeText}</div>
+                <div className="post-text">{generated.post}</div>
+              </div>
+              <div className="hashtags">
+                {generated.hashtags.map(h => <span key={h} className="hashtag">{h}</span>)}
+              </div>
+              <div className="char-count">{totalChars} characters total</div>
+              <div className="post-actions">
+                <button className={`btn-copy ${copied ? 'copied' : ''}`} onClick={handleCopy}>
+                  {copied ? '✅ Copied!' : '📋 Copy Full Post + Hashtags'}
+                </button>
+              </div>
+              <div className="photo-reminder">
+                <strong>📸 Don't forget your photos!</strong>
+                Open your Google Drive folder → pick 3–5 photos for this model → attach when posting to Facebook Page or Marketplace.
+                <br/><br/>
+                <strong>💡 Posting tip:</strong> For Facebook Marketplace, paste this text + upload photos manually. For your Page, you can schedule posts via Meta Business Suite.
+              </div>
+            </>
+          ) : (
+            <div className="empty-state">
+              <div className="icon">✍️</div>
+              <p>Fill in the listing details on the left<br/>and hit <strong>Generate Post</strong> to create<br/>your Facebook-ready content.</p>
+            </div>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+ReactDOM.render(<App />, document.getElementById('root'));
+</script>
+</body>
+</html>

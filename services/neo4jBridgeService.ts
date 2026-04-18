@@ -22,6 +22,17 @@ function isLocalBridge4747(u: string): boolean {
   return /^https?:\/\/(127\.0\.0\.1|localhost):4747\/?$/i.test((u || '').trim());
 }
 
+/**
+ * App is served on loopback port 3000 (Vite dev or `vite preview`) — `/neo4j-bridge` is proxied to 127.0.0.1:4747.
+ * Do not use `import.meta.env.DEV` alone: preview builds are `PROD` but still need the proxy on :3000.
+ */
+function isNexusAppOnLocalPort3000(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname.toLowerCase();
+  const loopback = host === 'localhost' || host === '127.0.0.1';
+  return loopback && window.location.port === '3000';
+}
+
 /** Raw saved bridge URL for the Settings field (empty if using defaults). */
 export function getNeo4jBridgeUrlSaved(): string {
   return localStorage.getItem(LS_BRIDGE_URL)?.trim() || '';
@@ -36,13 +47,13 @@ export function resolveNeo4jBridgeUrlForFetch(draftFromInput?: string): string {
   const draft = (draftFromInput ?? '').trim();
   const saved = getNeo4jBridgeUrlSaved();
   const effective = draft || saved;
-  if (typeof window !== 'undefined' && import.meta.env.DEV) {
+  if (typeof window !== 'undefined' && isNexusAppOnLocalPort3000()) {
     if (!effective || isLocalBridge4747(effective)) {
       return `${window.location.origin}/neo4j-bridge`;
     }
   }
   if (effective) return effective;
-  if (typeof window !== 'undefined' && import.meta.env.DEV) {
+  if (typeof window !== 'undefined' && isNexusAppOnLocalPort3000()) {
     return `${window.location.origin}/neo4j-bridge`;
   }
   return 'http://127.0.0.1:4747';
@@ -144,7 +155,17 @@ export async function neo4jBridgeHealth(baseUrl: string): Promise<{ ok: boolean;
     }
     return { ok: !!data.ok, neo4jUri: data.neo4jUri, error: data.ok ? undefined : data.error };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    const raw = e instanceof Error ? e.message : String(e);
+    if (/Failed to fetch|NetworkError|Load failed|ECONNREFUSED/i.test(raw)) {
+      const proxyHint = isNexusAppOnLocalPort3000()
+        ? ` Dev/preview on :3000 uses ${typeof window !== 'undefined' ? window.location.origin : ''}/neo4j-bridge → 127.0.0.1:4747.`
+        : '';
+      return {
+        ok: false,
+        error: `${raw}.${proxyHint} Start the bridge: NEO4J_PASSWORD=yourpass npm run neo4j-bridge (Neo4j must be running). Verify http://127.0.0.1:4747/health in a browser tab.`,
+      };
+    }
+    return { ok: false, error: raw };
   }
 }
 
@@ -183,9 +204,9 @@ function humanizeNeo4jFetchError(url: string, err: unknown): string {
       'Cannot reach the Neo4j bridge.',
       'Start: NEO4J_PASSWORD=yourpass npm run neo4j-bridge (Neo4j must be running).',
       `Request URL: ${base}`,
-      import.meta.env.DEV
-        ? 'Dev: requests use Vite proxy /neo4j-bridge unless you set a custom URL. If this still fails, confirm the dev server is on port 3000 and the bridge listens on 4747.'
-        : 'Set the correct bridge URL in Settings if Neo4j runs on another host.',
+      isNexusAppOnLocalPort3000()
+        ? 'On port 3000, requests use the Vite proxy /neo4j-bridge → 127.0.0.1:4747 unless Settings has a custom bridge URL.'
+        : 'Set the correct bridge URL in Settings if the bridge runs on another host/port.',
     ].join(' ');
   }
   return `${msg} (${base})`;

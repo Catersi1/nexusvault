@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Iscra LLC — Outreach Kit</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', Arial, sans-serif; background: #f0f4f8; }
+  .header { background: linear-gradient(135deg, #1a1a2e 0%, #0f3460 100%); color: white; padding: 22px 32px; }
+  .header h1 { font-size: 22px; font-weight: 700; }
+  .header p { font-size: 13px; opacity: 0.8; margin-top: 4px; }
+  .tabs-bar { background: white; border-bottom: 2px solid #e2e8f0; display: flex; gap: 0; padding: 0 32px; }
+  .tab-btn { padding: 14px 20px; font-size: 13px; font-weight: 600; color: #64748b; cursor: pointer; border: none; background: none; border-bottom: 3px solid transparent; margin-bottom: -2px; transition: all 0.2s; }
+  .tab-btn.active { color: #0f3460; border-bottom-color: #0f3460; }
+  .tab-btn:hover { color: #0f3460; }
+  .container { max-width: 960px; margin: 0 auto; padding: 28px 20px; }
+  .tab-content { display: none; }
+  .tab-content.active { display: block; }
+  .card { background: white; border-radius: 12px; padding: 28px; box-shadow: 0 2px 8px rgba(0,0,0,0.07); margin-bottom: 20px; }
+  .card h2 { font-size: 17px; font-weight: 700; color: #1a1a2e; margin-bottom: 6px; }
+  .card .subtitle { font-size: 13px; color: #64748b; margin-bottom: 18px; }
+  .email-subject { background: #f8fafc; border: 1.5px solid #e2e8f0; border-radius: 8px; padding: 10px 14px; font-size: 13px; font-weight: 700; color: #0f3460; margin-bottom: 12px; }
+  .email-subject span { font-weight: 400; color: #475569; }
+  .email-body { background: #f8fafc; border: 1.5px solid #e2e8f0; border-radius: 8px; padding: 16px; font-size: 14px; line-height: 1.75; color: #1e293b; white-space: pre-wrap; position: relative; }
+  .copy-btn { position: absolute; top: 10px; right: 10px; background: #0f3460; color: white; border: none; padding: 5px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .copy-btn:hover { background: #1a1a2e; }
+  .copy-btn.copied { background: #16a34a; }
+  .script-box { background: #fffbeb; border: 1.5px solid #fbbf24; border-radius: 10px; padding: 20px; margin-bottom: 16px; position: relative; }
+  .script-box h3 { font-size: 14px; font-weight: 700; color: #92400e; margin-bottom: 4px; }
+  .script-box .beat { display: inline-block; background: #fef3c7; color: #92400e; border-radius: 4px; padding: 1px 7px; font-size: 11px; font-weight: 700; margin: 2px; text-transform: uppercase; letter-spacing: 0.3px; }
+  .script-text { font-size: 14px; line-height: 1.85; color: #1e293b; margin-top: 10px; white-space: pre-wrap; }
+  .objection { background: #fef2f2; border-left: 4px solid #ef4444; padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 10px 0; }
+  .objection .q { font-weight: 700; font-size: 13px; color: #991b1b; margin-bottom: 4px; }
+  .objection .a { font-size: 13px; color: #1e293b; line-height: 1.6; }
+  .tech-card { background: #f0fdf4; border: 1.5px solid #86efac; border-radius: 10px; padding: 20px; margin-bottom: 16px; }
+  .tech-card h3 { font-size: 15px; font-weight: 700; color: #14532d; margin-bottom: 8px; }
+  .tech-card p { font-size: 13px; color: #166534; line-height: 1.6; margin-bottom: 6px; }
+  .tech-card code { display: block; background: #dcfce7; border-radius: 6px; padding: 10px 14px; font-size: 12px; font-family: monospace; color: #14532d; margin-top: 8px; overflow-x: auto; white-space: pre; }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: 11px; font-weight: 700; }
+  .badge-green { background: #dcfce7; color: #166534; }
+  .badge-blue { background: #dbeafe; color: #1e40af; }
+  .badge-orange { background: #ffedd5; color: #9a3412; }
+  .badge-purple { background: #f3e8ff; color: #6b21a8; }
+  .sequence-row { display: grid; grid-template-columns: 80px 1fr; gap: 16px; margin-bottom: 16px; align-items: start; }
+  .day-badge { background: #0f3460; color: white; border-radius: 8px; padding: 8px; text-align: center; font-weight: 700; font-size: 13px; }
+  .sequence-step { background: #f8fafc; border: 1.5px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; }
+  .sequence-step .step-title { font-weight: 700; font-size: 14px; color: #1a1a2e; }
+  .sequence-step .step-desc { font-size: 13px; color: #475569; margin-top: 4px; }
+  h4.section-label { font-size: 12px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; margin: 20px 0 10px; }
+  .platform-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media(max-width: 600px) { .platform-grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>🧹 Iscra LLC — Outreach Kit</h1>
+  <p>Cold email templates · Cold call script · AI calling setup · 25 OKC target leads in Canvas Radar</p>
+</div>
+
+<div class="tabs-bar">
+  <button class="tab-btn active" onclick="switchTab('sequence')">📅 Outreach Sequence</button>
+  <button class="tab-btn" onclick="switchTab('emails')">📧 Email Templates</button>
+  <button class="tab-btn" onclick="switchTab('calls')">📞 Call Script</button>
+  <button class="tab-btn" onclick="switchTab('ai-calling')">🤖 AI Auto-Calling</button>
+</div>
+
+<div class="container">
+
+  <!-- ── TAB 1: SEQUENCE ──────────────────────────────────────────── -->
+  <div class="tab-content active" id="tab-sequence">
+    <div class="card">
+      <h2>5-Touch Outreach Sequence</h2>
+      <p class="subtitle">Per lead: 5 touchpoints over 14 days. After day 14, move to "low-priority" and revisit in 60 days.</p>
+
+      <div class="sequence-row">
+        <div class="day-badge">Day 1<br/>AM</div>
+        <div class="sequence-step">
+          <div class="step-title">📧 Email #1 — First Contact (Template A)</div>
+          <div class="step-desc">Low-pressure intro. Focus on their problem (cleaning costs, compliance, reliability). No pitch yet — just relevance.</div>
+        </div>
+      </div>
+
+      <div class="sequence-row">
+        <div class="day-badge">Day 2<br/>10am</div>
+        <div class="sequence-step">
+          <div class="step-title">📞 Cold Call #1 — Intro Call</div>
+          <div class="step-desc">Use the 90-second script. Goal: book a 15-min walkthrough, not close the deal. Leave voicemail if no answer.</div>
+        </div>
+      </div>
+
+      <div class="sequence-row">
+        <div class="day-badge">Day 5</div>
+        <div class="sequence-step">
+          <div class="step-title">📧 Email #2 — Value Add (Template B)</div>
+          <div class="step-desc">Share a specific pain point (OSHA inspection prep, allergen compliance) and how Iscra addresses it. One sentence CTA.</div>
+        </div>
+      </div>
+
+      <div class="sequence-row">
+        <div class="day-badge">Day 8<br/>2pm</div>
+        <div class="sequence-step">
+          <div class="step-title">📞 Cold Call #2 — Follow-Up</div>
+          <div class="step-desc">Reference the email. "Just wanted to make sure my note didn't get buried." Try to get a name / direct contact if gatekeeper answers.</div>
+        </div>
+      </div>
+
+      <div class="sequence-row">
+        <div class="day-badge">Day 14</div>
+        <div class="sequence-step">
+          <div class="step-title">📧 Email #3 — Breakup Email (Template C)</div>
+          <div class="step-desc">Short, honest, no-pressure close. Leaves the door open. These often get replies because they feel final.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── TAB 2: EMAILS ──────────────────────────────────────────────── -->
+  <div class="tab-content" id="tab-emails">
+
+    <div class="card">
+      <h2>Template A — First Contact</h2>
+      <p class="subtitle">Day 1 · Low-pressure · Focus on their world, not your pitch</p>
+      <div class="email-subject">Subject: <span>Commercial cleaning for [Company Name] — quick question</span></div>
+      <div class="email-body" id="email-a">Hi [First Name],
+
+I work with Iscra LLC, a commercial cleaning company serving the OKC area. We specialize in larger facilities — offices, gyms, schools, and hospitality properties — and I wanted to reach out because [Company Name] seems like exactly the kind of operation we work well with.
+
+Quick question before anything else: are you currently happy with your cleaning contractor, or is that something you'd be open to revisiting?
+
+If now isn't the right time, no problem at all — happy to reconnect whenever makes sense for you.
+
+[Your Name]
+On behalf of Iscra LLC · OKC Commercial Cleaning
+[Phone Number]</div>
+      <button class="copy-btn" onclick="copyText('email-a', this)">Copy</button>
+    </div>
+
+    <div class="card">
+      <h2>Template B — Value Add Follow-Up</h2>
+      <p class="subtitle">Day 5 · Add a specific data point or pain point</p>
+      <div class="email-subject">Subject: <span>Re: Commercial cleaning for [Company Name]</span></div>
+      <div class="email-body" id="email-b">Hi [First Name],
+
+Following up on my note from earlier this week. Wanted to share something quick that might be relevant:
+
+A lot of facilities in the OKC metro are finding their current cleaning vendors are falling short on deep-clean cycles — which matters especially for [their industry, e.g. "gym/fitness environments where allergen buildup is an OSHA concern" or "office environments where post-COVID air quality standards have tightened"].
+
+Iscra LLC offers flexible contracts — monthly, quarterly, or custom — and we guarantee a site walkthrough within 48 hours so you can see exactly what we'd cover before signing anything.
+
+Would a 15-minute call this week or next make sense? I can work around your schedule.
+
+[Your Name]
+Iscra LLC · (405) [Phone]</div>
+      <button class="copy-btn" onclick="copyText('email-b', this)">Copy</button>
+    </div>
+
+    <div class="card">
+      <h2>Template C — Breakup Email</h2>
+      <p class="subtitle">Day 14 · Short · Often gets the highest reply rate</p>
+      <div class="email-subject">Subject: <span>Closing the loop — [Company Name]</span></div>
+      <div class="email-body" id="email-c">Hi [First Name],
+
+I've reached out a couple of times and haven't heard back — totally understand, things get busy.
+
+I'll close the loop on my end. If commercial cleaning ever becomes something you want to revisit — whether your current vendor disappoints or you're scaling your facility — feel free to reach out directly.
+
+We're local, reliable, and easy to work with.
+
+[Your Name]
+Iscra LLC · OKC Commercial Cleaning
+[Phone] | [Email]</div>
+      <button class="copy-btn" onclick="copyText('email-c', this)">Copy</button>
+    </div>
+
+    <h4 class="section-label">📌 Personalization hints by industry</h4>
+    <div class="card" style="padding: 16px 20px;">
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; font-size:13px;">
+        <div><span class="badge badge-blue">Office / Corporate</span><br/><span style="color:#475569">Pain: high-traffic lobbies, restroom frequency, shared kitchen hygiene</span></div>
+        <div><span class="badge badge-green">Fitness / Gyms</span><br/><span style="color:#475569">Pain: equipment sanitation, locker rooms, MRSA/OSHA compliance</span></div>
+        <div><span class="badge badge-purple">Hotels</span><br/><span style="color:#475569">Pain: turnover speed, inspection-ready rooms, laundry + disinfection protocols</span></div>
+        <div><span class="badge badge-orange">Schools / Education</span><br/><span style="color:#475569">Pain: seasonal deep-cleans, allergen protocols, after-hours access</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── TAB 3: CALL SCRIPT ────────────────────────────────────────── -->
+  <div class="tab-content" id="tab-calls">
+    <div class="card">
+      <h2>90-Second Cold Call Script</h2>
+      <p class="subtitle">Goal: book a 15-min walkthrough or get a name to follow up with. Not: close the deal on call #1.</p>
+    </div>
+
+    <div class="script-box">
+      <h3>OPENING <span class="beat">0–10 sec</span></h3>
+      <div class="script-text">"Hi, this is [Your Name] calling for [Contact Name / Facilities Manager / Office Manager]. Is this a good time for 60 seconds?"
+
+<em style="color:#78350f">[If yes, continue. If no: "No problem — when would be better? I'll call back then." Get a time. Hang up."]</em></div>
+    </div>
+
+    <div class="script-box">
+      <h3>WHO I AM <span class="beat">10–25 sec</span></h3>
+      <div class="script-text">"Great. I'm calling on behalf of Iscra LLC — we're a commercial cleaning company based here in OKC. We work with offices, fitness centers, hotels, and schools across the metro."</div>
+    </div>
+
+    <div class="script-box">
+      <h3>THE HOOK <span class="beat">25–45 sec</span></h3>
+      <div class="script-text">"The reason I'm reaching out is that a lot of facilities managers we talk to are either overpaying for their current vendor, dealing with reliability issues, or haven't reviewed their cleaning contract in over a year.
+
+I'm not here to sell you anything today — I just wanted to ask: is commercial cleaning something you're actively happy with, or is it something you'd be open to a fresh quote on?"</div>
+    </div>
+
+    <div class="script-box">
+      <h3>THE ASK <span class="beat">45–65 sec</span></h3>
+      <div class="script-text"><em style="color:#78350f">[If open:]</em> "Perfect. Would you be available for a quick 15-minute call this week or next? I can also send a one-pager by email first if that's easier."
+
+<em style="color:#78350f">[If not open:]</em> "Totally understand. Would it be okay if I sent a quick email just so you have our info for the future? Things change."</div>
+    </div>
+
+    <div class="script-box">
+      <h3>CLOSE <span class="beat">65–90 sec</span></h3>
+      <div class="script-text">"Perfect — I'll [send that email / put you on the calendar]. What's the best email for you?
+
+Thanks for your time, [Name]. Have a great day."</div>
+    </div>
+
+    <h4 class="section-label">🛡️ Objection Handling</h4>
+
+    <div class="objection">
+      <div class="q">❓ "We already have a cleaning company."</div>
+      <div class="a">"That's great — most places do. I'm not asking you to switch today. I just want to make sure you have a backup option and a comparison point. Would a quick quote be useful just to have on file?"</div>
+    </div>
+    <div class="objection">
+      <div class="q">❓ "We're not interested."</div>
+      <div class="a">"No worries at all. Would it be okay if I sent over a short email just so you have our contact info? Circumstances change and I'd rather you know we exist."</div>
+    </div>
+    <div class="objection">
+      <div class="q">❓ "Who do I need to talk to?" / "That's not my department."</div>
+      <div class="a">"Of course — who would be the right person? Just a name and email is perfect, I'll reach out to them directly."</div>
+    </div>
+    <div class="objection">
+      <div class="q">❓ "We handle cleaning in-house."</div>
+      <div class="a">"Understood. A lot of facilities we work with actually do a hybrid — in-house daily maintenance but contract out for deep-cleans and quarterly work. Would that kind of arrangement ever make sense for you?"</div>
+    </div>
+  </div>
+
+  <!-- ── TAB 4: AI CALLING ─────────────────────────────────────────── -->
+  <div class="tab-content" id="tab-ai-calling">
+    <div class="card">
+      <h2>🤖 AI Cold Calling — How to Automate the Calls</h2>
+      <p class="subtitle">Use an AI voice agent platform to call all 25 Canvas Radar leads automatically. You review outcomes and follow up on warm leads only.</p>
+    </div>
+
+    <div class="tech-card">
+      <h3>🥇 Best Option: Bland.ai</h3>
+      <p><strong>Price:</strong> ~$0.09/minute · No monthly minimum · Pay per call</p>
+      <p><strong>What it does:</strong> Makes outbound calls using a realistic AI voice. Follows your script, handles objections, takes notes, logs outcomes (interested / not interested / callback requested / wrong number).</p>
+      <p><strong>Setup time:</strong> ~2 hours to get first campaign live</p>
+      <p><strong>How to set it up:</strong></p>
+      <code>1. Create account at bland.ai
+2. Paste your call script into their "Pathway" builder (use the script from the Call Script tab)
+3. Upload your contact list (CSV from Canvas Radar: name, phone, company)
+4. Set call hours: Mon–Fri 10am–4pm CT (avoid early/late)
+5. Run a test call to your own number first
+6. Launch the campaign — Bland handles the dialing</code>
+      <p style="margin-top:10px;"><span class="badge badge-green">✓ Legal</span> <span class="badge badge-blue">✓ TCPA-compliant (business-to-business)</span> <span class="badge badge-orange">⚠ Disclose it's an AI at start of call</span></p>
+    </div>
+
+    <div class="tech-card">
+      <h3>🥈 Alternative: VAPI.ai</h3>
+      <p><strong>Price:</strong> ~$0.05–0.12/min depending on voice model</p>
+      <p><strong>More developer-friendly</strong> — good if you want to connect it directly to your Canvas Radar Supabase database via webhook so called/uncalled status updates automatically.</p>
+      <code>// VAPI webhook example — updates Canvas Radar after call
+fetch('https://your-supabase-url/rest/v1/properties?id=eq.LEAD_ID', {
+  method: 'PATCH',
+  headers: { 'apikey': 'YOUR_KEY', 'Content-Type': 'application/json' },
+  body: JSON.stringify({ call_status: 'contacted', call_outcome: 'interested' })
+})</code>
+    </div>
+
+    <div class="tech-card">
+      <h3>📋 Getting Phone Numbers for the 25 Leads</h3>
+      <p>The Canvas Radar database has addresses but not phone numbers. Here are the fastest ways to get them:</p>
+      <code>Option 1 (Free): Google "[Company Name] OKC phone" for each lead (~5 min/lead, ~2 hrs total)
+
+Option 2 (Paid, fast): Hunter.io or Apollo.io — search by company name + city
+  → Apollo.io free tier: 50 exports/month
+  → Export CSV with phone + email + contact name
+
+Option 3 (Manual survey): Send a Canvas Radar surveyor to verify in person
+  (this is actually the original Canvas Radar use case — kill two birds)</code>
+    </div>
+
+    <h4 class="section-label">📊 Expected Results (25 leads, 1 campaign)</h4>
+    <div class="card" style="padding: 16px 20px;">
+      <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:12px; text-align:center; font-size:13px;">
+        <div style="background:#f8fafc;border-radius:8px;padding:12px;"><div style="font-size:22px;font-weight:800;color:#0f3460;">25</div><div style="color:#64748b;">Calls Made</div></div>
+        <div style="background:#f8fafc;border-radius:8px;padding:12px;"><div style="font-size:22px;font-weight:800;color:#0f3460;">~8</div><div style="color:#64748b;">Pick Up</div></div>
+        <div style="background:#f8fafc;border-radius:8px;padding:12px;"><div style="font-size:22px;font-weight:800;color:#0f3460;">2–3</div><div style="color:#64748b;">Warm Leads</div></div>
+        <div style="background:#f8fafc;border-radius:8px;padding:12px;"><div style="font-size:22px;font-weight:800;color:#0f3460;">0–1</div><div style="color:#64748b;">Contracts</div></div>
+      </div>
+      <p style="font-size:12px;color:#64748b;margin-top:12px;text-align:center;">At 10% commission on a $2,000–5,000/mo contract: $200–500/mo recurring from 1 contract. 3 contracts = $600–1,500/mo passive.</p>
+    </div>
+  </div>
+
+</div>
+
+<script>
+function switchTab(id) {
+  document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + id).classList.add('active');
+  event.target.classList.add('active');
+}
+
+function copyText(id, btn) {
+  const text = document.getElementById(id).innerText.replace(/^Copy$/m, '').trim();
+  navigator.clipboard.writeText(text).then(() => {
+    btn.textContent = '✅ Copied!';
+    btn.classList.add('copied');
+    setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 2000);
+  });
+}
+</script>
+</body>
+</html>

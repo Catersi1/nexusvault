@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Mobile Home Photo Enhancer</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Segoe UI',Arial,sans-serif;background:#1a1a2e;color:#e2e8f0;min-height:100vh}
+  .topbar{background:linear-gradient(135deg,#0f3460,#16213e);padding:16px 24px;display:flex;align-items:center;gap:12px;box-shadow:0 2px 12px rgba(0,0,0,.4)}
+  .topbar h1{font-size:20px;font-weight:700}
+  .topbar p{font-size:12px;opacity:.7;margin-top:2px}
+  .layout{display:grid;grid-template-columns:320px 1fr;gap:0;height:calc(100vh - 65px)}
+  .sidebar{background:#16213e;padding:20px;overflow-y:auto;border-right:1px solid #2d3748}
+  .main{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;gap:16px;overflow:auto}
+  .upload-zone{border:2px dashed #4a5568;border-radius:12px;padding:32px;text-align:center;cursor:pointer;transition:all .2s;margin-bottom:16px}
+  .upload-zone:hover,.upload-zone.drag{border-color:#63b3ed;background:rgba(99,179,237,.05)}
+  .upload-zone .icon{font-size:40px;margin-bottom:8px}
+  .upload-zone p{font-size:13px;color:#a0aec0}
+  .section{margin-bottom:20px}
+  .section h3{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.8px;color:#63b3ed;margin-bottom:10px}
+  .slider-row{margin-bottom:12px}
+  .slider-row label{display:flex;justify-content:space-between;font-size:12px;color:#cbd5e0;margin-bottom:4px}
+  .slider-row label span{color:#fff;font-weight:700;min-width:36px;text-align:right}
+  input[type=range]{width:100%;accent-color:#63b3ed;height:4px}
+  .presets{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px}
+  .preset-btn{padding:8px 6px;border-radius:8px;border:1.5px solid #2d3748;background:#1a2540;cursor:pointer;font-size:11px;font-weight:600;color:#e2e8f0;transition:all .2s;text-align:center}
+  .preset-btn:hover{border-color:#63b3ed;background:#1e3260}
+  .preset-btn.active{border-color:#63b3ed;background:#1e3260;color:#63b3ed}
+  .color-swatch{width:16px;height:16px;border-radius:50%;display:inline-block;margin-right:4px;vertical-align:middle}
+  .tint-section{margin-bottom:16px}
+  .tint-colors{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .tint-btn{width:32px;height:32px;border-radius:50%;border:3px solid transparent;cursor:pointer;transition:all .2s}
+  .tint-btn:hover,.tint-btn.active{border-color:#fff;transform:scale(1.15)}
+  .tint-intensity{margin-top:8px}
+  .canvas-wrap{position:relative;background:#0d1117;border-radius:12px;overflow:hidden;max-width:100%;box-shadow:0 8px 32px rgba(0,0,0,.5)}
+  canvas{display:block;max-width:100%;max-height:65vh}
+  .before-after{position:absolute;top:12px;left:12px;display:flex;gap:6px}
+  .ba-btn{background:rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.2);color:#fff;padding:5px 12px;border-radius:20px;font-size:12px;font-weight:600;cursor:pointer;backdrop-filter:blur(4px)}
+  .ba-btn.active{background:rgba(99,179,237,.7);border-color:#63b3ed}
+  .btn-row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+  .btn{padding:10px 20px;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;transition:all .2s}
+  .btn-primary{background:#0f3460;color:#fff}
+  .btn-primary:hover{background:#1a4a80}
+  .btn-success{background:#276749;color:#fff}
+  .btn-success:hover{background:#22543d}
+  .btn-outline{background:transparent;color:#63b3ed;border:1.5px solid #63b3ed}
+  .btn-outline:hover{background:#1e3260}
+  .empty-state{text-align:center;color:#4a5568}
+  .empty-state .icon{font-size:64px;margin-bottom:16px}
+  .empty-state p{font-size:14px}
+  .file-list{margin-top:12px}
+  .file-item{background:#1a2540;border-radius:6px;padding:7px 10px;font-size:11px;color:#a0aec0;margin-bottom:4px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;transition:all .2s}
+  .file-item:hover,.file-item.active{background:#1e3260;color:#e2e8f0}
+  .file-item .fname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+  .reset-btn{background:none;border:none;color:#fc8181;cursor:pointer;font-size:11px;padding:0;flex-shrink:0}
+  @media(max-width:700px){.layout{grid-template-columns:1fr;height:auto}.sidebar{order:2}.main{order:1}}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div>
+    <h1>🏠 Mobile Home Photo Enhancer</h1>
+    <p>Enhance photos · Change colors · Download for Facebook</p>
+  </div>
+</div>
+
+<div class="layout">
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+    <div class="upload-zone" id="dropZone" onclick="document.getElementById('fileInput').click()" ondragover="ev.preventDefault();this.classList.add('drag')" ondragleave="this.classList.remove('drag')" ondrop="handleDrop(event)">
+      <div class="icon">📁</div>
+      <p>Click or drag photos here<br/><small>JPG, PNG, WEBP · Multiple files OK</small></p>
+    </div>
+    <input type="file" id="fileInput" accept="image/*" multiple style="display:none" onchange="loadFiles(this.files)"/>
+
+    <div class="file-list" id="fileList"></div>
+
+    <div class="section">
+      <h3>⚡ Quick Presets</h3>
+      <div class="presets">
+        <div class="preset-btn active" onclick="applyPreset('original',this)">📷 Original</div>
+        <div class="preset-btn" onclick="applyPreset('bright',this)">☀️ Bright & Airy</div>
+        <div class="preset-btn" onclick="applyPreset('warm',this)">🌅 Warm Sunset</div>
+        <div class="preset-btn" onclick="applyPreset('vivid',this)">🎨 Vivid Pop</div>
+        <div class="preset-btn" onclick="applyPreset('cool',this)">❄️ Cool Modern</div>
+        <div class="preset-btn" onclick="applyPreset('natural',this)">🌿 Natural</div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>🎚️ Manual Adjustments</h3>
+      <div class="slider-row">
+        <label>Brightness <span id="vBrightness">0</span></label>
+        <input type="range" id="sBrightness" min="-100" max="100" value="0" oninput="update('brightness',this.value)"/>
+      </div>
+      <div class="slider-row">
+        <label>Contrast <span id="vContrast">0</span></label>
+        <input type="range" id="sContrast" min="-100" max="100" value="0" oninput="update('contrast',this.value)"/>
+      </div>
+      <div class="slider-row">
+        <label>Saturation <span id="vSaturation">0</span></label>
+        <input type="range" id="sSaturation" min="-100" max="100" value="0" oninput="update('saturation',this.value)"/>
+      </div>
+      <div class="slider-row">
+        <label>Warmth <span id="vWarmth">0</span></label>
+        <input type="range" id="sWarmth" min="-100" max="100" value="0" oninput="update('warmth',this.value)"/>
+      </div>
+      <div class="slider-row">
+        <label>Sharpness <span id="vSharpness">0</span></label>
+        <input type="range" id="sSharpness" min="0" max="100" value="0" oninput="update('sharpness',this.value)"/>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>🎨 Color Tint (Change Home Color)</h3>
+      <div class="tint-colors" id="tintColors">
+        <div class="tint-btn active" style="background:transparent;border:2px solid #4a5568" onclick="setTint(null,this)" title="No tint">✕</div>
+        <div class="tint-btn" style="background:#f5f5dc" onclick="setTint('#f5f5dc',this)" title="Beige/Cream"></div>
+        <div class="tint-btn" style="background:#c8d8e8" onclick="setTint('#c8d8e8',this)" title="Cool Blue-Gray"></div>
+        <div class="tint-btn" style="background:#d4e8d4" onclick="setTint('#d4e8d4',this)" title="Sage Green"></div>
+        <div class="tint-btn" style="background:#e8d4c8" onclick="setTint('#e8d4c8',this)" title="Warm Terracotta"></div>
+        <div class="tint-btn" style="background:#e8e8d4" onclick="setTint('#e8e8d4',this)" title="Warm Sand"></div>
+        <div class="tint-btn" style="background:#d4d4e8" onclick="setTint('#d4d4e8',this)" title="Lavender Gray"></div>
+        <div class="tint-btn" style="background:#c8e8e8" onclick="setTint('#c8e8e8',this)" title="Aqua"></div>
+        <div class="tint-btn" style="background:#e8d4d4" onclick="setTint('#e8d4d4',this)" title="Blush Pink"></div>
+        <div class="tint-btn" style="background:#d4c8b8" onclick="setTint('#d4c8b8',this)" title="Tan/Bronze"></div>
+        <div class="tint-btn" style="background:#b8c8d4" onclick="setTint('#b8c8d4',this)" title="Steel Blue"></div>
+        <div class="tint-btn" style="background:#ffffff" onclick="setTint('#ffffff',this)" title="Classic White"></div>
+      </div>
+      <div class="tint-intensity slider-row" style="margin-top:10px">
+        <label>Tint Intensity <span id="vTint">0</span>%</label>
+        <input type="range" id="sTint" min="0" max="60" value="0" oninput="updateTint(this.value)"/>
+      </div>
+    </div>
+
+    <div class="btn-row" style="flex-direction:column;gap:8px">
+      <button class="btn btn-success" onclick="downloadCurrent()">⬇️ Download Enhanced Photo</button>
+      <button class="btn btn-outline" onclick="resetAll()">↩️ Reset All Adjustments</button>
+    </div>
+  </div>
+
+  <!-- MAIN CANVAS AREA -->
+  <div class="main" id="mainArea">
+    <div class="empty-state" id="emptyState">
+      <div class="icon">🏠</div>
+      <p>Upload a mobile home photo<br/>to start enhancing</p>
+    </div>
+  </div>
+</div>
+
+<script>
+let images = [];
+let currentIdx = -1;
+let settings = { brightness:0, contrast:0, saturation:0, warmth:0, sharpness:0 };
+let tintColor = null;
+let tintIntensity = 0;
+let showBefore = false;
+let originalImageData = null;
+
+function loadFiles(files) {
+  Array.from(files).forEach(f => {
+    const reader = new FileReader();
+    reader.onload = e => {
+      const img = new Image();
+      img.onload = () => {
+        images.push({ name: f.name, img });
+        renderFileList();
+        if (images.length === 1) selectImage(0);
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(f);
+  });
+}
+
+function handleDrop(ev) {
+  ev.preventDefault();
+  document.getElementById('dropZone').classList.remove('drag');
+  loadFiles(ev.dataTransfer.files);
+}
+
+function renderFileList() {
+  const list = document.getElementById('fileList');
+  list.innerHTML = images.map((img, i) =>
+    `<div class="file-item ${i===currentIdx?'active':''}" onclick="selectImage(${i})">
+      <span class="fname">📸 ${img.name}</span>
+      <button class="reset-btn" onclick="event.stopPropagation();removeImage(${i})">✕</button>
+    </div>`
+  ).join('');
+}
+
+function removeImage(i) {
+  images.splice(i, 1);
+  if (currentIdx >= images.length) currentIdx = images.length - 1;
+  renderFileList();
+  if (images.length > 0) selectImage(currentIdx); else clearCanvas();
+}
+
+function clearCanvas() {
+  document.getElementById('mainArea').innerHTML = '<div class="empty-state" id="emptyState"><div class="icon">🏠</div><p>Upload a mobile home photo<br/>to start enhancing</p></div>';
+}
+
+function selectImage(i) {
+  currentIdx = i;
+  renderFileList();
+  document.getElementById('emptyState') && document.getElementById('emptyState').remove();
+
+  const mainArea = document.getElementById('mainArea');
+  if (!document.getElementById('mainCanvas')) {
+    mainArea.innerHTML = `
+      <div class="canvas-wrap" id="canvasWrap">
+        <canvas id="mainCanvas"></canvas>
+        <div class="before-after">
+          <button class="ba-btn active" id="btnAfter" onclick="showBeforeAfter(false)">After</button>
+          <button class="ba-btn" id="btnBefore" onclick="showBeforeAfter(true)">Before</button>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-outline" onclick="document.getElementById('fileInput').click()">+ Add More Photos</button>
+        <button class="btn btn-success" onclick="downloadCurrent()">⬇️ Download</button>
+      </div>`;
+  }
+  renderImage();
+}
+
+function showBeforeAfter(before) {
+  showBefore = before;
+  document.getElementById('btnBefore').classList.toggle('active', before);
+  document.getElementById('btnAfter').classList.toggle('active', !before);
+  renderImage();
+}
+
+function renderImage() {
+  if (currentIdx < 0 || !images[currentIdx]) return;
+  const img = images[currentIdx].img;
+  const canvas = document.getElementById('mainCanvas');
+  if (!canvas) return;
+  canvas.width = img.width;
+  canvas.height = img.height;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0);
+
+  if (showBefore) return;
+
+  // Get pixel data
+  const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const d = imageData.data;
+  const b = settings.brightness / 100 * 100;
+  const c = settings.contrast / 100;
+  const s = settings.saturation / 100;
+  const w = settings.warmth / 100;
+
+  for (let i = 0; i < d.length; i += 4) {
+    let r = d[i], g = d[i+1], bl = d[i+2];
+
+    // Brightness
+    r += b; g += b; bl += b;
+
+    // Contrast
+    if (c !== 0) {
+      const factor = (259 * (c * 100 + 255)) / (255 * (259 - c * 100));
+      r = factor * (r - 128) + 128;
+      g = factor * (g - 128) + 128;
+      bl = factor * (bl - 128) + 128;
+    }
+
+    // Warmth (shift red/blue)
+    r += w * 30;
+    bl -= w * 30;
+
+    // Saturation
+    if (s !== 0) {
+      const gray = 0.299 * r + 0.587 * g + 0.114 * bl;
+      r = gray + (r - gray) * (1 + s);
+      g = gray + (g - gray) * (1 + s);
+      bl = gray + (bl - gray) * (1 + s);
+    }
+
+    d[i]   = Math.min(255, Math.max(0, r));
+    d[i+1] = Math.min(255, Math.max(0, g));
+    d[i+2] = Math.min(255, Math.max(0, bl));
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+
+  // Apply sharpness (unsharp mask approximation)
+  if (settings.sharpness > 0) {
+    const sharp = settings.sharpness / 100;
+    const temp = document.createElement('canvas');
+    temp.width = canvas.width; temp.height = canvas.height;
+    const tctx = temp.getContext('2d');
+    tctx.drawImage(canvas, 0, 0);
+    tctx.filter = 'blur(1px)';
+    tctx.drawImage(canvas, 0, 0);
+    ctx.globalAlpha = 1 + sharp * 0.8;
+    ctx.drawImage(canvas, 0, 0);
+    ctx.globalAlpha = sharp * 0.8;
+    ctx.globalCompositeOperation = 'difference';
+    ctx.drawImage(temp, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+  }
+
+  // Apply color tint
+  if (tintColor && tintIntensity > 0) {
+    ctx.globalAlpha = tintIntensity / 100 * 0.5;
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = tintColor;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+  }
+}
+
+function update(key, val) {
+  settings[key] = parseFloat(val);
+  document.getElementById('v' + key.charAt(0).toUpperCase() + key.slice(1)).textContent = val;
+  renderImage();
+}
+
+function updateTint(val) {
+  tintIntensity = parseFloat(val);
+  document.getElementById('vTint').textContent = val;
+  renderImage();
+}
+
+function setTint(color, btn) {
+  tintColor = color;
+  document.querySelectorAll('.tint-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderImage();
+}
+
+function applyPreset(name, btn) {
+  document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  const presets = {
+    original: { brightness:0, contrast:0, saturation:0, warmth:0, sharpness:0 },
+    bright:   { brightness:20, contrast:10, saturation:10, warmth:5, sharpness:15 },
+    warm:     { brightness:10, contrast:5, saturation:20, warmth:40, sharpness:10 },
+    vivid:    { brightness:5, contrast:30, saturation:50, warmth:0, sharpness:20 },
+    cool:     { brightness:5, contrast:15, saturation:5, warmth:-30, sharpness:10 },
+    natural:  { brightness:8, contrast:8, saturation:15, warmth:10, sharpness:8 }
+  };
+  settings = { ...presets[name] };
+  ['brightness','contrast','saturation','warmth','sharpness'].forEach(k => {
+    const el = document.getElementById('s' + k.charAt(0).toUpperCase() + k.slice(1));
+    if (el) { el.value = settings[k]; document.getElementById('v' + k.charAt(0).toUpperCase() + k.slice(1)).textContent = settings[k]; }
+  });
+  renderImage();
+}
+
+function resetAll() {
+  applyPreset('original', document.querySelectorAll('.preset-btn')[0]);
+  tintColor = null; tintIntensity = 0;
+  document.getElementById('sTint').value = 0;
+  document.getElementById('vTint').textContent = 0;
+  document.querySelectorAll('.tint-btn').forEach((b,i) => b.classList.toggle('active', i===0));
+  renderImage();
+}
+
+function downloadCurrent() {
+  if (currentIdx < 0) return;
+  const canvas = document.getElementById('mainCanvas');
+  if (!canvas) return;
+  const a = document.createElement('a');
+  const name = images[currentIdx].name.replace(/\.[^.]+$/, '');
+  a.download = name + '_enhanced.jpg';
+  a.href = canvas.toDataURL('image/jpeg', 0.92);
+  a.click();
+}
+</script>
+</body>
+</html>
