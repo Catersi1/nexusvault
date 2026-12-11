@@ -1,5 +1,7 @@
 # Knowledge Graph Extractor
 
+Optional side tool. The Documind Nexus app keeps its graph in the browser (`services/GraphService.ts`). This Python package is not on that path. Use it when you want a batch extract (LM Studio) written to JSON, which the Graph library can open. Neo4j here is also optional.
+
 A fully local, privacy-focused tool for discovering connections, patterns, entities, and relationships in text documents using a local LLM (LM Studio). No cloud APIs—everything runs offline.
 
 ## Features
