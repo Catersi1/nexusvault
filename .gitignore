@@ -1,2 +1,19 @@
-.vercel
+# Dependencies and build output
+node_modules/
+dist/
+
+# OS junk
+.DS_Store
+**/.DS_Store
+
+# Secrets and local env. Keep .env.example tracked.
+# Do not use a blanket .env.* rule — that would ignore .env.example.
+.env
+.env.rtf
 .env*.local
+
+# Hosting / caches
+.vercel
+.vite/
+*.log
+npm-debug.log*

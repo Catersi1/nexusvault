@@ -15,6 +15,17 @@ interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
 
+interface AIStudio {
+  hasSelectedApiKey: () => Promise<boolean>;
+  openSelectKey: () => Promise<void>;
+}
+
+interface Window {
+  aistudio?: AIStudio;
+  pdfjsLib: any;
+  webkitAudioContext: typeof AudioContext;
+}
+
 declare module '*.md?raw' {
   const content: string;
   export default content;
