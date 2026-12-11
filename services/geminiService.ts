@@ -1,5 +1,33 @@
 
 // GeminiService.ts: Core intelligence orchestration layer for the Nexus Vault.
+
+/** Keep pdf.js text items on their own lines instead of joining the whole page with spaces. */
+function textItemsToLines(items: Array<{ str?: string; transform?: number[]; hasEOL?: boolean }>): string {
+  const lines: string[] = [];
+  let line = '';
+  let lastY: number | null = null;
+  for (const item of items || []) {
+    const str = typeof item?.str === 'string' ? item.str : '';
+    if (!str) continue;
+    const y = Number(item.transform?.[5]);
+    const yChanged = lastY != null && Number.isFinite(y) && Math.abs(lastY - y) > 2;
+    if (yChanged && line) {
+      lines.push(line.trimEnd());
+      line = '';
+    }
+    if (line && !line.endsWith(' ') && !str.startsWith(' ')) line += ' ';
+    line += str;
+    if (item.hasEOL) {
+      lines.push(line.trimEnd());
+      line = '';
+      lastY = null;
+      continue;
+    }
+    if (Number.isFinite(y)) lastY = y;
+  }
+  if (line.trim()) lines.push(line.trimEnd());
+  return lines.join('\n');
+}
 import { GoogleGenAI, Type, GenerateContentResponse, Modality } from "@google/genai";
 import { DocumentData, CaseLogic, CanvasNode, CanvasLink, ForensicWiki } from "../types";
 
@@ -20,10 +48,6 @@ export class GeminiService {
 
   static async extractTextFromPDF(file: File, onProgress?: (percent: number) => void): Promise<{ text: string, previews: string[] }> {
     if (!window.pdfjsLib) throw new Error("PDF Engine not initialized");
-    
-    if (!window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-    }
 
     const arrayBuffer = await file.arrayBuffer();
     try {
@@ -42,7 +66,7 @@ export class GeminiService {
 
         if (i <= 100) { // Limit text to first 100 pages for performance
           const textContent = await page.getTextContent();
-          const pageText = textContent.items.map((item: any) => item.str).join(' ');
+          const pageText = textItemsToLines(textContent.items);
           fullText += `[PAGE ${i}]\n${pageText}\n\n`;
         }
         
@@ -97,7 +121,7 @@ export class GeminiService {
     const isStop = (s: string) => this.ENTITY_STOPWORDS.has(s.toLowerCase()) || /^\d+$/.test(s);
 
     // 1) Title + capitalized name: "Mr. John Smith", "Dr. Jane Doe", "Prof. X"
-    const titlePattern = /\b(?:Mr\.?|Mrs\.?|Ms\.?|Dr\.?|Prof\.?|Sen\.?|Rep\.?|Gov\.?|Sec\.?|Gen\.?|Col\.?|Lt\.?)\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3})(?=[.\s,]|$)/g;
+    const titlePattern = /\b(?:Mr\.?|Mrs\.?|Ms\.?|Dr\.?|Prof\.?|Sen\.?|Rep\.?|Gov\.?|Sec\.?|Gen\.?|Col\.?|Lt\.?)[ \t]*([A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+){0,3})(?=[.\s,]|$)/g;
     let m: RegExpExecArray | null;
     while ((m = titlePattern.exec(text)) !== null) {
       const name = normalize(m[1]);
@@ -105,7 +129,7 @@ export class GeminiService {
     }
 
     // 2) Capitalized runs (2–5 words), prefer longer runs first for disambiguation
-    const capRun = /(?:^|[.\s(])([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,4})(?=[.\s,)\]]|$)/g;
+    const capRun = /(?:^|[.\t (])([A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+){1,4})(?=[.\s,)\]]|$)/gm;
     const orgSuffix = /\b(Inc\.?|Corp\.?|Ltd\.?|LLC|L\.?L\.?C\.?|Co\.?|Company|Group|Association|Foundation|Institute|Council|Committee|Department|Agency|Corporation|Bureau|Authority|Administration|Office|Division)\s*$/i;
     const govPrefix = /^(?:Department|Agency|Bureau|Office|Ministry|Committee|Council|Administration|Federal|National)\s+of\s+/i;
     while ((m = capRun.exec(text)) !== null) {
@@ -255,7 +279,10 @@ export class GeminiService {
     const head = (text || '').slice(0, 2500).replace(/\r\n/g, '\n');
     let author: string | undefined;
     let publisher: string | undefined;
-    const trim = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 120);
+    const trim = (s: string) => {
+      const cut = s.split(/\s+(?=(?:publisher|author|written by|prepared by)\b)/i)[0] || s;
+      return cut.replace(/\s+/g, ' ').trim().replace(/[.,;:]+$/, '').slice(0, 120);
+    };
     const patterns = [
       { re: /(?:^|\n)\s*author\s*[:\-]\s*([^\n]{2,100})/gi, set: (v: string) => { if (!author) author = trim(v); } },
       { re: /(?:^|\n)\s*by\s+([A-Z][A-Za-z\s\-'.]{2,80})(?=\s*[.\n]|$)/g, set: (v: string) => { if (!author) author = trim(v); } },
@@ -290,7 +317,7 @@ export class GeminiService {
       /\b(?:in|at|from|near|nearby|outside)\s+([A-Z][A-Za-z\s\-']{2,50}?)(?=\s*[.,;)\]\n]|$)/g,
       /\b([A-Z][A-Za-z\s\-']+),\s*(?:[A-Z][A-Za-z\s\-']+|(?:USA|UK|US|U\.S\.|U\.K\.|California|Texas|New York|Florida|etc\.?))(?=\s*[.,;)\]\n]|$)/g,
       /\b(?:City|State|County|Province|Republic|District|Region)\s+of\s+([A-Z][A-Za-z\s\-']{2,50}?)(?=\s*[.,;)\]\n]|$)/gi,
-      /\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)\s+(?:Street|St|Avenue|Ave|Boulevard|Blvd|Road|Rd|Drive|Dr|Lane|Ln|Place|Pl|Square|Sq|Park|Highway|Hwy)\b/g,
+      /\b([A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)*)[ \t]+(?:Street|St\.?|Avenue|Ave|Boulevard|Blvd|Road|Rd|Drive|Dr\.|Lane|Ln|Place|Pl|Square|Sq|Park|Highway|Hwy)\b/g,
       /\b((?:[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)\s+County)(?=\s*[.,;)\]\n]|$)/gi,
       /\b(?:Washington|London|Paris|Berlin|Tokyo|Moscow|Beijing|New York|Los Angeles|Chicago|Houston|San Francisco|Boston|Philadelphia|Phoenix|Seattle)\b/g,
     ];

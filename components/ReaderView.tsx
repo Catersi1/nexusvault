@@ -1,5 +1,9 @@
 
-import React, { useState, useRef, useEffect } from 'react';
+import React from 'react';
+import { useReaderSession } from '../hooks/useReaderSession';
+import { OfflineLlmResultView } from './reader/OfflineLlmResultView';
+import { ReaderSignalsPanel } from './reader/ReaderSignalsPanel';
+import { SIGNAL_CATEGORIES } from './reader/readerConstants';
 import { 
   FileText, ArrowLeft, BookOpen, User, Globe, Building, Fingerprint, 
   Plus, CheckCircle2, Info, ListCheck, Milestone, MapPin, Search, FileSearch, Menu, X,
@@ -7,13 +11,8 @@ import {
 } from 'lucide-react';
 import { DocumentData, ManualSignal, InformationBit, InfoBitType, PoliticalLean, PriorConvictions, ForensicWiki, TimelineEvent, EntityRegistry } from '../types';
 import { GeminiService } from '../services/geminiService';
-import {
-  extractStructuredData,
-  isWebGPUAvailable,
-  type ExtractedStructuredData,
-  type InitProgressReport,
-} from '../services/llmService';
 import { translateTagalogToEnglish } from '../services/TranslationService';
+import { isWebLlmEnabled } from '../services/ollamaService';
 import { VaultService } from '../services/vaultService';
 import { normalizeRegistryKey } from '../utils/entityRegistryUtils';
 import {
@@ -22,86 +21,6 @@ import {
   suppressionsAfterRemovingTaggedLocation,
   suppressionsAfterRemovingTimelineEvent,
 } from '../utils/reprocessSuppressions';
-
-function OfflineLlmResultView({ data, isDarkMode }: { data: ExtractedStructuredData; isDarkMode: boolean }) {
-  const { summary, entities, keyFacts, structuredFields, tables, rawInsights, raw } = data;
-  const entitiesRecord = entities && !Array.isArray(entities) ? entities as Record<string, string[]> : null;
-  const entitiesList = Array.isArray(entities) ? entities as { name: string; type: string }[] : null;
-  const hasEntities = entitiesRecord ? Object.values(entitiesRecord).some(arr => arr?.length > 0) : (entitiesList?.length ?? 0) > 0;
-  const hasStructured = summary || hasEntities || (keyFacts && keyFacts.length > 0) || (structuredFields && Object.keys(structuredFields).length > 0) || (tables && tables.length > 0) || rawInsights;
-  return (
-    <div className="space-y-4 text-sm">
-      {summary && (
-        <div>
-          <p className="text-[9px] font-black uppercase text-slate-500 mb-1">Summary</p>
-          <p className={isDarkMode ? 'text-slate-300' : 'text-slate-700'}>{summary}</p>
-        </div>
-      )}
-      {entitiesRecord && Object.entries(entitiesRecord).map(([type, arr]) => (arr?.length ? (
-        <div key={type}>
-          <p className="text-[9px] font-black uppercase text-slate-500 mb-1">{type}</p>
-          <div className="flex flex-wrap gap-2">
-            {arr.map((name, i) => (
-              <span key={i} className={`px-2 py-1 rounded-lg text-[10px] font-bold ${isDarkMode ? 'bg-slate-800 text-slate-200' : 'bg-slate-100 text-slate-800'}`}>
-                {name}
-              </span>
-            ))}
-          </div>
-        </div>
-      ) : null))}
-      {entitiesList && entitiesList.length > 0 && (
-        <div>
-          <p className="text-[9px] font-black uppercase text-slate-500 mb-1">Entities</p>
-          <div className="flex flex-wrap gap-2">
-            {entitiesList.map((e, i) => (
-              <span key={i} className={`px-2 py-1 rounded-lg text-[10px] font-bold ${isDarkMode ? 'bg-slate-800 text-slate-200' : 'bg-slate-100 text-slate-800'}`}>
-                {e.name} <span className="text-slate-500">({e.type})</span>
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
-      {keyFacts && keyFacts.length > 0 && (
-        <div>
-          <p className="text-[9px] font-black uppercase text-slate-500 mb-1">Key facts</p>
-          <ul className="list-disc list-inside space-y-1 text-slate-600 dark:text-slate-400">
-            {keyFacts.map((f, i) => <li key={i}>{f}</li>)}
-          </ul>
-        </div>
-      )}
-      {structuredFields && Object.keys(structuredFields).length > 0 && (
-        <div>
-          <p className="text-[9px] font-black uppercase text-slate-500 mb-1">Structured fields</p>
-          <pre className={`p-3 rounded-xl text-[10px] overflow-x-auto ${isDarkMode ? 'bg-slate-950 text-slate-300' : 'bg-slate-50 text-slate-700'}`}>
-            {JSON.stringify(structuredFields, null, 2)}
-          </pre>
-        </div>
-      )}
-      {tables && tables.length > 0 && (
-        <div>
-          <p className="text-[9px] font-black uppercase text-slate-500 mb-1">Tables</p>
-          <pre className={`p-3 rounded-xl text-[10px] overflow-x-auto ${isDarkMode ? 'bg-slate-950 text-slate-300' : 'bg-slate-50 text-slate-700'}`}>
-            {JSON.stringify(tables, null, 2)}
-          </pre>
-        </div>
-      )}
-      {rawInsights && (
-        <div>
-          <p className="text-[9px] font-black uppercase text-slate-500 mb-1">Raw insights</p>
-          <p className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>{rawInsights}</p>
-        </div>
-      )}
-      {!hasStructured && raw && (
-        <div className="space-y-2">
-          {raw.startsWith('Error:') || raw.toLowerCase().includes('failed') ? (
-            <p className="text-[9px] font-black uppercase text-rose-500">Offline LLM error</p>
-          ) : null}
-          <pre className={`p-3 rounded-xl text-[10px] overflow-x-auto whitespace-pre-wrap ${isDarkMode ? 'bg-slate-950 text-slate-300' : 'bg-slate-50 text-slate-700'}`}>{raw}</pre>
-        </div>
-      )}
-    </div>
-  );
-}
 
 interface Props {
   doc: DocumentData | null;
@@ -121,404 +40,111 @@ interface Props {
   maxTranslationChunkSize?: number;
 }
 
-const SIGNAL_CATEGORIES: ManualSignal['category'][] = ['Person', 'Entity', 'Location', 'Publisher', 'Author', 'Document', 'Official Record', 'Topic'];
-
-/** Saturated fills + ring/glow so dots stay vivid on amber auto-detect rows and dark UI. */
-const LEAN_MARKER_CLASS: Record<Exclude<PoliticalLean, 'None'>, string> = {
-  Left: 'bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.9)] ring-1 ring-white/90 dark:ring-slate-950/80',
-  Center: 'bg-slate-300 dark:bg-slate-400 shadow-[0_0_5px_rgba(148,163,184,0.85)] ring-1 ring-white/90 dark:ring-slate-950/80',
-  Right: 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.9)] ring-1 ring-white/90 dark:ring-slate-950/80',
-};
-
-const ReaderView: React.FC<Props> = ({
-  doc,
-  onBack,
-  onUpdateDoc,
-  onRunOcr,
-  onDeepScan,
-  onFullPipeline,
-  nlpRunningDocId,
-  runAiRunningDocId,
-  runAiProgress,
-  isDarkMode,
-  wikis,
-  setWikis,
-  maxTranslationChunkSize = 2500,
-}) => {
-  const [viewMode, setViewMode] = useState<'source' | 'transcript'>('transcript');
-  const [sidebarMode, setSidebarMode] = useState<'pages' | 'signals' | 'intel' | 'events' | 'locations'>('pages');
-  const [showSidebar, setShowSidebar] = useState(false);
-  const [showTranslated, setShowTranslated] = useState(false);
-  const [sideBySideTranslation, setSideBySideTranslation] = useState(false);
-  const [translatingDoc, setTranslatingDoc] = useState(false);
-  const [translationProgress, setTranslationProgress] = useState<string | null>(null);
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
-
-  // Form States
-  const [newEvent, setNewEvent] = useState({ event: '', date: '' });
-  const [newSignal, setNewSignal] = useState({
-    value: '',
-    category: 'Person' as ManualSignal['category'],
-    bias: 'Neutral',
-    politicalBias: 'None' as PoliticalLean,
-    trustScore: 50,
-    forensicRole: '',
-  });
-  const [newBit, setNewBit] = useState({ text: '', type: 'Insight' as InfoBitType });
-  const [editingSignalId, setEditingSignalId] = useState<string | null>(null);
-  const [editSignalDraft, setEditSignalDraft] = useState<{ value: string; category: ManualSignal['category']; forensicRole: string }>({ value: '', category: 'Person', forensicRole: '' });
-  const [docZoom, setDocZoom] = useState(100); // 75–300
-  const [offlineLlmLoading, setOfflineLlmLoading] = useState(false);
-  const [offlineLlmProgress, setOfflineLlmProgress] = useState<InitProgressReport | null>(null);
-  const [offlineLlmResult, setOfflineLlmResult] = useState<ExtractedStructuredData | null>(null);
-  const [webGpuAvailable, setWebGpuAvailable] = useState<boolean | null>(null);
-  const [cleanupFeedback, setCleanupFeedback] = useState<string | null>(null);
-  const [nonEntityPreview, setNonEntityPreview] = useState<ManualSignal[] | null>(null);
-  const [pinningGlobal, setPinningGlobal] = useState<string | null>(null);
-  const [entityRegistry, setEntityRegistry] = useState<EntityRegistry>({});
-  const [editingOcrText, setEditingOcrText] = useState(false);
-  const [editedOcrText, setEditedOcrText] = useState<string | null>(null);
-  const [savingOcrEdits, setSavingOcrEdits] = useState(false);
-  const [newLocationName, setNewLocationName] = useState('');
-  const [editingLockedPublisher, setEditingLockedPublisher] = useState(false);
-  const [editingLockedAuthor, setEditingLockedAuthor] = useState(false);
-  const [isDraggingPdf, setIsDraggingPdf] = useState(false);
-  const pdfDragRef = useRef<{ active: boolean; startX: number; startY: number; scrollLeft: number; scrollTop: number }>({
-    active: false,
-    startX: 0,
-    startY: 0,
-    scrollLeft: 0,
-    scrollTop: 0,
-  });
-
-  useEffect(() => { setEditingSignalId(null); }, [doc?.id]);
-  useEffect(() => {
-    isWebGPUAvailable().then(setWebGpuAvailable);
-  }, []);
-  useEffect(() => {
-    let cancelled = false;
-    VaultService.getEntityRegistry()
-      .then((registry) => {
-        if (!cancelled) setEntityRegistry(registry ?? {});
-      })
-      .catch(() => {
-        if (!cancelled) setEntityRegistry({});
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [doc?.id]);
-
-  const zoomIn = () => setDocZoom(z => Math.min(300, z + 25));
-  const zoomOut = () => setDocZoom(z => Math.max(75, z - 25));
-  const zoomReset = () => setDocZoom(100);
-
-  if (!doc) return <div className="p-20 text-center opacity-40 uppercase font-black tracking-widest">Registry Locked</div>;
-
-  useEffect(() => {
-    // Reset OCR edit buffer when document changes
-    setEditingOcrText(false);
-    setEditedOcrText(null);
-    setSavingOcrEdits(false);
-    setEditingLockedPublisher(false);
-    setEditingLockedAuthor(false);
-  }, [doc.id]);
-
-  const scrollToPage = (index: number) => {
-    const elId = viewMode === 'transcript' ? `page-marker-${index + 1}` : `page-image-${index + 1}`;
-    const el = document.getElementById(elId);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    setShowSidebar(false);
-  };
-
-  const startPdfDrag = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (viewMode !== 'source' || e.button !== 0 || !scrollContainerRef.current) return;
-    pdfDragRef.current = {
-      active: true,
-      startX: e.clientX,
-      startY: e.clientY,
-      scrollLeft: scrollContainerRef.current.scrollLeft,
-      scrollTop: scrollContainerRef.current.scrollTop,
-    };
-    setIsDraggingPdf(true);
-  };
-
-  const movePdfDrag = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!pdfDragRef.current.active || !scrollContainerRef.current) return;
-    e.preventDefault();
-    const dx = e.clientX - pdfDragRef.current.startX;
-    const dy = e.clientY - pdfDragRef.current.startY;
-    scrollContainerRef.current.scrollLeft = pdfDragRef.current.scrollLeft - dx;
-    scrollContainerRef.current.scrollTop = pdfDragRef.current.scrollTop - dy;
-  };
-
-  const endPdfDrag = () => {
-    if (!pdfDragRef.current.active) return;
-    pdfDragRef.current.active = false;
-    setIsDraggingPdf(false);
-  };
-
-  const handleAddSignal = () => {
-    if (!newSignal.value.trim()) return;
-    const trimmed = newSignal.value.trim();
-    const dupKey = `${newSignal.category}|${normalizeRegistryKey(trimmed)}`;
-    if (normalizeRegistryKey(trimmed) && (doc.manualSignals ?? []).some((s) => `${s.category}|${normalizeRegistryKey(s.value || '')}` === dupKey)) {
-      setCleanupFeedback(`"${trimmed}" is already listed as a subject (${newSignal.category})`);
-      setTimeout(() => setCleanupFeedback(null), 2500);
-      return;
-    }
-    const signal: ManualSignal = {
-      id: `sig-${Date.now()}`,
-      category: newSignal.category,
-      value: trimmed,
-      bias: newSignal.bias,
-      politicalBias: newSignal.politicalBias,
-      trustScore: newSignal.trustScore,
-      priorConvictions: 'Unknown',
-      forensicRole: newSignal.forensicRole.trim() || undefined,
-      linkedBitIds: []
-    };
-    onUpdateDoc({ ...doc, manualSignals: [signal, ...doc.manualSignals] });
-    setNewSignal({ value: '', category: 'Person', bias: 'Neutral', politicalBias: 'None', trustScore: 50, forensicRole: '' });
-  };
-
-  const handleAddBit = () => {
-    if (!newBit.text.trim()) return;
-    const bit: InformationBit = {
-      id: `bit-${Date.now()}`,
-      text: newBit.text,
-      type: newBit.type,
-      timestamp: new Date().toISOString()
-    };
-    onUpdateDoc({ ...doc, infoFound: [bit, ...doc.infoFound] });
-    setNewBit({ text: '', type: 'Insight' });
-  };
-
-  const removeSignal = (id: string) => {
-    const sig = doc.manualSignals.find(s => s.id === id);
-    if (!sig) return;
-    onUpdateDoc({
-      ...doc,
-      manualSignals: doc.manualSignals.filter(s => s.id !== id),
-      reprocessSuppressions: suppressionsAfterRemovingSignal(doc.reprocessSuppressions, sig),
-    });
-  };
-
-  const updateSignal = (id: string, updates: Partial<Pick<ManualSignal, 'politicalBias' | 'trustScore' | 'priorConvictions' | 'value' | 'category' | 'forensicRole'>>) => {
-    onUpdateDoc({
-      ...doc,
-      manualSignals: doc.manualSignals.map(s => s.id === id ? { ...s, ...updates } : s)
-    });
-  };
-
-  const startEditingSignal = (sig: ManualSignal) => {
-    setEditingSignalId(sig.id);
-    setEditSignalDraft({ value: sig.value, category: sig.category, forensicRole: sig.forensicRole ?? '' });
-  };
-
-  const saveEditingSignal = () => {
-    if (!editingSignalId) return;
-    const value = editSignalDraft.value.trim();
-    if (value) {
-      updateSignal(editingSignalId, {
-        value,
-        category: editSignalDraft.category,
-        forensicRole: editSignalDraft.forensicRole.trim() || undefined,
-      });
-    }
-    setEditingSignalId(null);
-  };
-
-  const cancelEditingSignal = () => {
-    setEditingSignalId(null);
-  };
-
-  const removeBit = (id: string) => {
-    onUpdateDoc({ ...doc, infoFound: doc.infoFound.filter(b => b.id !== id) });
-  };
-
-  const handleAddEvent = () => {
-    if (!newEvent.event.trim() || !newEvent.date.trim()) return;
-    const ev: TimelineEvent = {
-      id: `ev-${Date.now()}`,
-      date: newEvent.date,
-      event: newEvent.event.trim(),
-      linkedDocIds: [doc.id],
-      isAiGenerated: false
-    };
-    const currentTimeline = doc.timeline ?? [];
-    onUpdateDoc({ ...doc, timeline: [...currentTimeline, ev].sort((a, b) => (new Date(a.date).getTime() || 0) - (new Date(b.date).getTime() || 0)) });
-    setNewEvent({ event: '', date: '' });
-  };
-
-  const removeEvent = (id: string) => {
-    const currentTimeline = doc.timeline ?? [];
-    const ev = currentTimeline.find(e => e.id === id);
-    if (!ev) return;
-    onUpdateDoc({
-      ...doc,
-      timeline: currentTimeline.filter(e => e.id !== id),
-      reprocessSuppressions: suppressionsAfterRemovingTimelineEvent(doc.reprocessSuppressions, ev),
-    });
-  };
-
-  const openNonEntityPreview = () => {
-    const toRemove = (doc.manualSignals ?? []).filter(s => GeminiService.isLikelyNonEntity(s.value));
-    if (toRemove.length === 0) {
-      setCleanupFeedback('No likely non-entities found');
-      setTimeout(() => setCleanupFeedback(null), 2500);
-      return;
-    }
-    setNonEntityPreview(toRemove);
-  };
-
-  const confirmRemoveNonEntities = () => {
-    if (!nonEntityPreview?.length) { setNonEntityPreview(null); return; }
-    const ids = new Set(nonEntityPreview.map(s => s.id));
-    const kept = (doc.manualSignals ?? []).filter(s => !ids.has(s.id));
-    let nextSuppress = doc.reprocessSuppressions;
-    for (const s of nonEntityPreview) {
-      nextSuppress = suppressionsAfterRemovingSignal(nextSuppress, s);
-    }
-    onUpdateDoc({ ...doc, manualSignals: kept, reprocessSuppressions: nextSuppress });
-    setCleanupFeedback(`Removed ${nonEntityPreview.length} signal${nonEntityPreview.length === 1 ? '' : 's'}`);
-    setTimeout(() => setCleanupFeedback(null), 3500);
-    setNonEntityPreview(null);
-  };
-
-  const handleRemoveLocationEntry = (loc: { name: string; lat: number; lng: number; source: 'extracted' | 'tagged' }) => {
-    if (loc.source === 'extracted') {
-      const nextLocations = (doc.locations ?? []).filter(l => !(l.name === loc.name && l.lat === loc.lat && l.lng === loc.lng));
-      onUpdateDoc({
-        ...doc,
-        locations: nextLocations,
-        reprocessSuppressions: suppressionsAfterRemovingExtractedLocation(doc.reprocessSuppressions, loc.name),
-      });
-    } else {
-      const nextSignals = (doc.manualSignals ?? []).filter(s => !(s.category === 'Location' && s.value === loc.name));
-      onUpdateDoc({
-        ...doc,
-        manualSignals: nextSignals,
-        reprocessSuppressions: suppressionsAfterRemovingTaggedLocation(doc.reprocessSuppressions, loc.name),
-      });
-    }
-  };
-
-  const handleAddLocationFromLocationsTab = () => {
-    const value = newLocationName.trim();
-    if (!value) return;
-    const exists = (doc.manualSignals ?? []).some(
-      (signal) => signal.category === 'Location' && signal.value.trim().toLowerCase() === value.toLowerCase()
-    );
-    if (exists) {
-      setCleanupFeedback(`"${value}" is already tagged as a location`);
-      setTimeout(() => setCleanupFeedback(null), 2500);
-      return;
-    }
-    const signal: ManualSignal = {
-      id: `sig-${Date.now()}`,
-      category: 'Location',
-      value,
-      bias: 'Neutral',
-      politicalBias: 'None',
-      trustScore: 50,
-      priorConvictions: 'Unknown',
-      linkedBitIds: [],
-    };
-    onUpdateDoc({ ...doc, manualSignals: [signal, ...(doc.manualSignals ?? [])] });
-    setNewLocationName('');
-  };
-
-  const getPinnedRegistryEntry = (value: string) => {
-    const key = normalizeRegistryKey(value);
-    return key ? entityRegistry[key] : undefined;
-  };
-
-  const isPinnedGlobally = (value: string) => Boolean(getPinnedRegistryEntry(value));
-  const getLeanMarkerClass = (lean?: PoliticalLean) => (lean && lean !== 'None' ? LEAN_MARKER_CLASS[lean] : null);
-
-  const handlePinToRegistry = async (entry: { id: string; value: string; category: ManualSignal['category'] }) => {
-    if (!entry.value?.trim()) return;
-    try {
-      setPinningGlobal(entry.id);
-      const current = entityRegistry;
-      const key = normalizeRegistryKey(entry.value);
-      if (!key) return;
-      if (current[key]) {
-        setCleanupFeedback(`"${entry.value}" is already pinned globally as ${current[key].category}`);
-        setTimeout(() => setCleanupFeedback(null), 3000);
-        return;
-      }
-      const next: EntityRegistry = {
-        ...current,
-        [key]: {
-          name: entry.value.trim(),
-          category: entry.category,
-          notes: current[key]?.notes,
-        },
-      };
-      await VaultService.saveEntityRegistry(next);
-      setEntityRegistry(next);
-      setCleanupFeedback(`Pinned "${entry.value}" as global ${entry.category}`);
-      setTimeout(() => setCleanupFeedback(null), 3000);
-    } catch (e) {
-      console.error(e);
-      setCleanupFeedback('Failed to update entity registry.');
-      setTimeout(() => setCleanupFeedback(null), 3000);
-    } finally {
-      setPinningGlobal(null);
-    }
-  };
-
-  const handleTranslateDoc = async () => {
-    if (!doc?.textContent?.trim() || translatingDoc) return;
-    setTranslatingDoc(true);
-    setTranslationProgress('Loading…');
-    try {
-      const result = await translateTagalogToEnglish(doc.textContent, maxTranslationChunkSize, (phase, pct) => {
-        setTranslationProgress(phase === 'loading' ? `Loading model… ${pct}%` : `Translating… ${pct}%`);
-      });
-      onUpdateDoc({ ...doc, translatedText: result });
-      setShowTranslated(true);
-      setTranslationProgress(null);
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      setTranslationProgress(`Failed: ${msg.slice(0, 60)}`);
-      setTimeout(() => setTranslationProgress(null), 4000);
-    } finally {
-      setTranslatingDoc(false);
-    }
-  };
-
-  const handleOfflineLlmAnalyze = async () => {
-    if (!doc?.textContent?.trim() || webGpuAvailable === false) return;
-    setOfflineLlmLoading(true);
-    setOfflineLlmProgress(null);
-    setOfflineLlmResult(null);
-    try {
-      const result = await extractStructuredData(doc.textContent, {
-        temperature: 0.1,
-        maxTokens: 1024,
-        onProgress: setOfflineLlmProgress,
-      });
-      setOfflineLlmResult(result);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setOfflineLlmResult({ raw: `Error: ${msg}. Check WebGPU, model download, or try again.` });
-    } finally {
-      setOfflineLlmLoading(false);
-      setOfflineLlmProgress(null);
-    }
-  };
-
-  const sortedTimeline = (doc.timeline ?? []).slice().sort((a, b) => (new Date(a.date).getTime() || 0) - (new Date(b.date).getTime() || 0));
-
-  const readerLocationsCombined = React.useMemo(() => {
-    const extracted = (doc.locations ?? []).map(loc => ({ name: loc.name, lat: loc.lat, lng: loc.lng, source: 'extracted' as const }));
-    const tagged = (doc.manualSignals ?? []).filter(s => s.category === 'Location').map(s => ({ name: s.value, lat: 0, lng: 0, source: 'tagged' as const }));
-    return [...extracted, ...tagged];
-  }, [doc.locations, doc.manualSignals]);
-
+const ReaderView: React.FC<Props> = (props) => {
+  const session = useReaderSession(props);
+  if (!session.doc) return <div className="p-20 text-center opacity-40 uppercase font-black tracking-widest">Registry Locked</div>;
+  const {
+    doc,
+    onBack,
+    onUpdateDoc,
+    onRunOcr,
+    onDeepScan,
+    onFullPipeline,
+    nlpRunningDocId,
+    runAiRunningDocId,
+    runAiProgress,
+    isDarkMode,
+    wikis,
+    setWikis,
+    maxTranslationChunkSize,
+    viewMode,
+    setViewMode,
+    sidebarMode,
+    setSidebarMode,
+    showSidebar,
+    setShowSidebar,
+    showTranslated,
+    setShowTranslated,
+    sideBySideTranslation,
+    setSideBySideTranslation,
+    translatingDoc,
+    setTranslatingDoc,
+    translationProgress,
+    setTranslationProgress,
+    scrollContainerRef,
+    newEvent,
+    setNewEvent,
+    newSignal,
+    setNewSignal,
+    newBit,
+    setNewBit,
+    editingSignalId,
+    setEditingSignalId,
+    editSignalDraft,
+    setEditSignalDraft,
+    docZoom,
+    setDocZoom,
+    offlineLlmLoading,
+    setOfflineLlmLoading,
+    offlineLlmProgress,
+    setOfflineLlmProgress,
+    offlineLlmResult,
+    setOfflineLlmResult,
+    webGpuAvailable,
+    setWebGpuAvailable,
+    cleanupFeedback,
+    setCleanupFeedback,
+    nonEntityPreview,
+    setNonEntityPreview,
+    pinningGlobal,
+    setPinningGlobal,
+    entityRegistry,
+    setEntityRegistry,
+    editingOcrText,
+    setEditingOcrText,
+    editedOcrText,
+    setEditedOcrText,
+    savingOcrEdits,
+    setSavingOcrEdits,
+    newLocationName,
+    setNewLocationName,
+    setEditingLockedPublisher,
+    setEditingLockedAuthor,
+    setIsDraggingPdf,
+    editingLockedPublisher,
+    editingLockedAuthor,
+    isDraggingPdf,
+    pdfDragRef,
+    zoomIn,
+    zoomOut,
+    zoomReset,
+    scrollToPage,
+    startPdfDrag,
+    movePdfDrag,
+    endPdfDrag,
+    handleAddSignal,
+    handleAddBit,
+    removeSignal,
+    updateSignal,
+    startEditingSignal,
+    saveEditingSignal,
+    cancelEditingSignal,
+    removeBit,
+    handleAddEvent,
+    removeEvent,
+    openNonEntityPreview,
+    confirmRemoveNonEntities,
+    handleRemoveLocationEntry,
+    handleAddLocationFromLocationsTab,
+    getPinnedRegistryEntry,
+    isPinnedGlobally,
+    getLeanMarkerClass,
+    handlePinToRegistry,
+    handleTranslateDoc,
+    handleOfflineLlmAnalyze,
+    sortedTimeline,
+    readerLocationsCombined,
+  } = session;
   return (
     <div className={`h-full flex flex-col transition-colors overflow-hidden ${isDarkMode ? 'bg-slate-950 text-white' : 'bg-white text-slate-900'}`}>
       
@@ -620,7 +246,7 @@ const ReaderView: React.FC<Props> = ({
                </button>
              )
            )}
-           {doc.status === 'complete' && doc.textContent?.trim() && (
+           {isWebLlmEnabled() && doc.status === 'complete' && doc.textContent?.trim() && (
              webGpuAvailable === false ? (
                <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 text-[8px] font-bold" title="WebGPU required for offline LLM. Use Chrome/Edge with GPU or try @xenova/transformers for classical NER.">
                  <AlertTriangle size={12} /> No WebGPU
@@ -781,360 +407,7 @@ const ReaderView: React.FC<Props> = ({
                 ))}
               </div>
             ) : sidebarMode === 'signals' ? (
-              <div className="space-y-6">
-                 <div className="space-y-3">
-                    <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Tag Signal</p>
-                    <input 
-                      value={newSignal.value} onChange={e => setNewSignal({...newSignal, value: e.target.value})}
-                      placeholder="Name, title, or record..."
-                      className={`w-full p-2.5 rounded-xl text-[10px] font-black border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200 shadow-inner'}`}
-                    />
-                    <textarea
-                      value={newSignal.forensicRole}
-                      onChange={e => setNewSignal({ ...newSignal, forensicRole: e.target.value })}
-                      placeholder="Description / why this matters..."
-                      className={`w-full h-20 p-2.5 rounded-xl text-[10px] font-medium border outline-none resize-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200 shadow-inner'}`}
-                    />
-                    <div className="flex gap-2">
-                      <select 
-                        value={newSignal.category} onChange={e => setNewSignal({...newSignal, category: e.target.value as ManualSignal['category']})}
-                        className={`flex-1 p-2 rounded-xl text-[8px] font-black uppercase border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
-                      >
-                        {SIGNAL_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-                      </select>
-                      <button onClick={handleAddSignal} className="p-2 bg-indigo-600 text-white rounded-xl shadow-lg"><Plus size={16} /></button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="text-[7px] font-black text-slate-500 uppercase block mb-1">Political lean</label>
-                        <select 
-                          value={newSignal.politicalBias} onChange={e => setNewSignal({...newSignal, politicalBias: e.target.value as PoliticalLean})}
-                          className={`w-full p-2 rounded-lg text-[8px] font-black border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
-                        >
-                          {(['None', 'Left', 'Center', 'Right'] as const).map(l => <option key={l} value={l}>{l}</option>)}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="text-[7px] font-black text-slate-500 uppercase block mb-1">Trust (0–100)</label>
-                        <input 
-                          type="number" min={0} max={100} value={newSignal.trustScore}
-                          onChange={e => setNewSignal({...newSignal, trustScore: Math.min(100, Math.max(0, parseInt(e.target.value, 10) || 0))})}
-                          className={`w-full p-2 rounded-lg text-[8px] font-black border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
-                        />
-                      </div>
-                    </div>
-                 </div>
-
-                 {/* Manual publisher / author override */}
-                 <div className="space-y-2 border-t pt-4 border-slate-500/10">
-                   <p className="text-[8px] font-black text-slate-500 uppercase">Document source fields</p>
-                   <div className="space-y-2">
-                     <div>
-                       <label className="text-[7px] font-black text-slate-500 uppercase block mb-1">Document title</label>
-                       <input
-                         type="text"
-                         value={doc.title ?? ''}
-                         onChange={(e) => onUpdateDoc({ ...doc, title: e.target.value })}
-                         placeholder="Detected or assigned document title…"
-                         className={`w-full p-2 rounded-xl text-[10px] font-medium border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200 shadow-inner'}`}
-                       />
-                     </div>
-                     <div>
-                       <label className="text-[7px] font-black text-slate-500 uppercase block mb-1">Document political lean</label>
-                       <select
-                         value={doc.docBias ?? 'None'}
-                         onChange={(e) => onUpdateDoc({ ...doc, docBias: e.target.value as PoliticalLean })}
-                         className={`w-full p-2 rounded-xl text-[8px] font-black uppercase border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
-                       >
-                         {(['None', 'Left', 'Center', 'Right'] as const).map((lean) => <option key={lean} value={lean}>{lean}</option>)}
-                       </select>
-                     </div>
-                     <div>
-                       <label className="text-[7px] font-black text-slate-500 uppercase flex items-center gap-1 mb-1">
-                         <span>Publisher</span>
-                         {getLeanMarkerClass(doc.publisherPoliticalLean) && (
-                           <span
-                             className={`w-2 h-2 rounded-full ${getLeanMarkerClass(doc.publisherPoliticalLean)}`}
-                             title={`Publisher political lean: ${doc.publisherPoliticalLean}`}
-                           />
-                         )}
-                       </label>
-                       <div className="flex gap-2">
-                         <input
-                           type="text"
-                           value={doc.publisher ?? ''}
-                           onChange={(e) => onUpdateDoc({ ...doc, publisher: e.target.value })}
-                           disabled={Boolean(doc.publisherAutoDetected) && !editingLockedPublisher}
-                           placeholder="Organization / outlet…"
-                           className={`flex-1 min-w-0 p-2 rounded-xl text-[10px] font-medium border outline-none ${
-                             doc.publisherAutoDetected
-                               ? isDarkMode
-                                 ? editingLockedPublisher
-                                   ? 'bg-amber-500/10 border-amber-500/50 text-amber-100'
-                                   : 'bg-amber-500/15 border-amber-500/40 text-amber-200 cursor-not-allowed'
-                                 : editingLockedPublisher
-                                   ? 'bg-amber-50 border-amber-400 text-amber-900'
-                                   : 'bg-amber-100 border-amber-300 text-amber-900 cursor-not-allowed'
-                               : isDarkMode
-                                 ? 'bg-slate-950 border-slate-800'
-                                 : 'bg-white border-slate-200 shadow-inner'
-                           }`}
-                           title={doc.publisherAutoDetected ? (editingLockedPublisher ? 'Editing auto-detected publisher. Click Lock to acknowledge the corrected permanent value.' : 'Publisher auto-detected during processing and locked from editing') : undefined}
-                         />
-                         {doc.publisherAutoDetected && (
-                           <button
-                             type="button"
-                             onClick={() => setEditingLockedPublisher((prev) => !prev)}
-                             className={`px-2 py-1 rounded-xl text-[8px] font-black uppercase border ${
-                               editingLockedPublisher
-                                 ? 'border-amber-500/60 bg-amber-500/15 text-amber-600 dark:text-amber-300'
-                                 : 'border-amber-500/40 text-amber-600 dark:text-amber-300 hover:bg-amber-500/10'
-                             }`}
-                             title={editingLockedPublisher ? 'Lock corrected publisher and return to acknowledged orange state' : 'Temporarily unlock auto-detected publisher for editing'}
-                           >
-                             {editingLockedPublisher ? 'Lock' : 'Edit'}
-                           </button>
-                         )}
-                         <select
-                           value={doc.publisherPoliticalLean ?? 'None'}
-                           onChange={(e) => onUpdateDoc({ ...doc, publisherPoliticalLean: e.target.value as PoliticalLean })}
-                           className={`w-24 p-2 rounded-xl text-[8px] font-black uppercase border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
-                           title="Publisher political lean"
-                         >
-                           {(['None', 'Left', 'Center', 'Right'] as const).map((lean) => <option key={lean} value={lean}>{lean}</option>)}
-                         </select>
-                       </div>
-                     </div>
-                     <div>
-                       <label className="text-[7px] font-black text-slate-500 uppercase flex items-center gap-1 mb-1">
-                         <span>Author</span>
-                         {getLeanMarkerClass(doc.authorPoliticalLean) && (
-                           <span
-                             className={`w-2 h-2 rounded-full ${getLeanMarkerClass(doc.authorPoliticalLean)}`}
-                             title={`Author political lean: ${doc.authorPoliticalLean}`}
-                           />
-                         )}
-                       </label>
-                       <div className="flex gap-2">
-                         <input
-                           type="text"
-                           value={doc.author ?? ''}
-                           onChange={(e) => onUpdateDoc({ ...doc, author: e.target.value })}
-                           disabled={Boolean(doc.authorAutoDetected) && !editingLockedAuthor}
-                           placeholder="Person or author name…"
-                           className={`flex-1 min-w-0 p-2 rounded-xl text-[10px] font-medium border outline-none ${
-                             doc.authorAutoDetected
-                               ? isDarkMode
-                                 ? editingLockedAuthor
-                                   ? 'bg-amber-500/10 border-amber-500/50 text-amber-100'
-                                   : 'bg-amber-500/15 border-amber-500/40 text-amber-200 cursor-not-allowed'
-                                 : editingLockedAuthor
-                                   ? 'bg-amber-50 border-amber-400 text-amber-900'
-                                   : 'bg-amber-100 border-amber-300 text-amber-900 cursor-not-allowed'
-                               : isDarkMode
-                                 ? 'bg-slate-950 border-slate-800'
-                                 : 'bg-white border-slate-200 shadow-inner'
-                           }`}
-                           title={doc.authorAutoDetected ? (editingLockedAuthor ? 'Editing auto-detected author. Click Lock to acknowledge the corrected permanent value.' : 'Author auto-detected during processing and locked from editing') : undefined}
-                         />
-                         {doc.authorAutoDetected && (
-                           <button
-                             type="button"
-                             onClick={() => setEditingLockedAuthor((prev) => !prev)}
-                             className={`px-2 py-1 rounded-xl text-[8px] font-black uppercase border ${
-                               editingLockedAuthor
-                                 ? 'border-amber-500/60 bg-amber-500/15 text-amber-600 dark:text-amber-300'
-                                 : 'border-amber-500/40 text-amber-600 dark:text-amber-300 hover:bg-amber-500/10'
-                             }`}
-                             title={editingLockedAuthor ? 'Lock corrected author and return to acknowledged orange state' : 'Temporarily unlock auto-detected author for editing'}
-                           >
-                             {editingLockedAuthor ? 'Lock' : 'Edit'}
-                           </button>
-                         )}
-                         <select
-                           value={doc.authorPoliticalLean ?? 'None'}
-                           onChange={(e) => onUpdateDoc({ ...doc, authorPoliticalLean: e.target.value as PoliticalLean })}
-                           className={`w-24 p-2 rounded-xl text-[8px] font-black uppercase border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
-                           title="Author political lean"
-                         >
-                           {(['None', 'Left', 'Center', 'Right'] as const).map((lean) => <option key={lean} value={lean}>{lean}</option>)}
-                         </select>
-                       </div>
-                     </div>
-                   </div>
-                 </div>
-
-                 <div className="space-y-2 border-t pt-4 border-slate-500/10">
-                    <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
-                      <p className="text-[8px] font-black text-slate-500 uppercase">Active Signal Ledger ({doc.manualSignals.length})</p>
-                      <button
-                        type="button"
-                        onClick={openNonEntityPreview}
-                        className="text-[7px] font-black uppercase text-amber-600 dark:text-amber-400 hover:underline"
-                        title="Preview and remove signals that look like common words, numbers, or section headers"
-                      >
-                        Remove non-entities
-                      </button>
-                    </div>
-                    {nonEntityPreview !== null && (
-                      <div className={`rounded-xl border p-3 space-y-3 ${isDarkMode ? 'bg-slate-900 border-amber-500/40' : 'bg-amber-50 border-amber-300'}`}>
-                        <p className="text-[8px] font-black uppercase text-amber-700 dark:text-amber-400">
-                          Review — {nonEntityPreview.length} item{nonEntityPreview.length === 1 ? '' : 's'} deemed not a person/entity/publisher/author
-                        </p>
-                        <ul className="max-h-32 overflow-y-auto space-y-1">
-                          {nonEntityPreview.map(s => (
-                            <li key={s.id} className="flex items-center gap-2 text-[10px]">
-                              <span className={`font-bold truncate flex-1 ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`} title={s.value}>{s.value}</span>
-                              <span className="text-[8px] font-black text-slate-500 uppercase shrink-0">{s.category}</span>
-                            </li>
-                          ))}
-                        </ul>
-                        <div className="flex gap-2">
-                          <button type="button" onClick={confirmRemoveNonEntities} className="flex-1 py-2 rounded-lg bg-rose-600 text-white text-[9px] font-black uppercase">Remove these {nonEntityPreview.length}</button>
-                          <button type="button" onClick={() => setNonEntityPreview(null)} className="flex-1 py-2 rounded-lg border border-slate-400 text-slate-600 dark:text-slate-400 text-[9px] font-black uppercase">Cancel</button>
-                        </div>
-                      </div>
-                    )}
-                    {cleanupFeedback && (
-                      <p className="text-[9px] font-bold text-emerald-600 dark:text-emerald-400 py-1">{cleanupFeedback}</p>
-                    )}
-                    {[...(doc.manualSignals ?? [])]
-                      .sort((a, b) => {
-                        const aPinned = isPinnedGlobally(a.value);
-                        const bPinned = isPinnedGlobally(b.value);
-                        if (aPinned !== bPinned) return aPinned ? 1 : -1;
-                        return (a.value || '').localeCompare(b.value || '', undefined, { sensitivity: 'base' });
-                      })
-                      .map(sig => {
-                      const pinnedEntry = getPinnedRegistryEntry(sig.value);
-                      const isPinned = Boolean(pinnedEntry);
-                      const hasLean = sig.politicalBias !== undefined;
-                      const hasTrust = sig.trustScore !== undefined;
-                      const isComplete = hasLean && hasTrust;
-                      const isEditing = editingSignalId === sig.id;
-                      return (
-                      <div key={sig.id} className={`p-2.5 rounded-lg border space-y-2 ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-white border-slate-100 shadow-sm'}`}>
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0 flex-1">
-                            <span 
-                              className={`flex-shrink-0 w-2 h-2 rounded-full ${isComplete ? 'bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.6)]' : 'bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.6)]'}`}
-                              title={isComplete ? 'Political lean and trust set' : 'Set political lean and trust'}
-                            />
-                            {isEditing ? (
-                              <div className="min-w-0 flex-1 space-y-1.5">
-                                <input 
-                                  value={editSignalDraft.value} 
-                                  onChange={e => setEditSignalDraft(d => ({ ...d, value: e.target.value }))}
-                                  placeholder="Subject name..."
-                                  className={`w-full p-1.5 rounded text-[10px] font-black border outline-none ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200'}`}
-                                />
-                                <select 
-                                  value={editSignalDraft.category} 
-                                  onChange={e => setEditSignalDraft(d => ({ ...d, category: e.target.value as ManualSignal['category'] }))}
-                                  className={`w-full p-1.5 rounded text-[8px] font-black border outline-none ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200'}`}
-                                >
-                                  {SIGNAL_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-                                </select>
-                                <textarea
-                                  value={editSignalDraft.forensicRole}
-                                  onChange={e => setEditSignalDraft(d => ({ ...d, forensicRole: e.target.value }))}
-                                  placeholder="Description / notes..."
-                                  className={`w-full h-20 p-1.5 rounded text-[9px] font-medium border outline-none resize-none ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200'}`}
-                                />
-                                <div className="flex gap-1.5 mt-1.5">
-                                  <button onClick={saveEditingSignal} className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded bg-indigo-600 text-white text-[8px] font-black"><Save size={10} /> Save</button>
-                                  <button onClick={cancelEditingSignal} className="flex-1 py-1.5 rounded border border-slate-400 text-slate-500 text-[8px] font-black">Cancel</button>
-                                </div>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => startEditingSignal(sig)}
-                                className="min-w-0 flex-1 text-left rounded p-1 -m-1 hover:bg-indigo-500/10 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500/50 focus:ring-inset"
-                                title="Click to edit subject or change type"
-                              >
-                                <div className="flex items-center gap-1 min-w-0">
-                                  <p className="text-[10px] font-black truncate">{sig.value}</p>
-                                  {sig.autoDetected && getLeanMarkerClass(sig.politicalBias) && (
-                                    <span
-                                      className={`w-2 h-2 rounded-full flex-shrink-0 ${getLeanMarkerClass(sig.politicalBias)}`}
-                                      title={`Auto-detected signal lean: ${sig.politicalBias}`}
-                                    />
-                                  )}
-                                </div>
-                                <p className="text-[7px] font-bold text-slate-500 uppercase">{sig.category}</p>
-                                {sig.forensicRole?.trim() && (
-                                  <p className={`mt-1 text-[9px] leading-snug line-clamp-2 ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
-                                    {sig.forensicRole}
-                                  </p>
-                                )}
-                              </button>
-                            )}
-                          </div>
-                          {!isEditing && (
-                            <div className="flex items-center gap-0.5 flex-shrink-0">
-                              <button onClick={(e) => { e.stopPropagation(); startEditingSignal(sig); }} className="p-1.5 text-slate-400 hover:text-indigo-500 transition-colors" title="Edit subject"><Pencil size={12} /></button>
-                              <button onClick={(e) => { e.stopPropagation(); removeSignal(sig.id); }} className="p-1.5 text-slate-400 hover:text-rose-500 transition-colors" title="Remove"><Trash2 size={12} /></button>
-                            </div>
-                          )}
-                        </div>
-                        {!isEditing && (
-                        <div className="flex flex-nowrap items-center gap-1.5">
-                          <div className="flex items-center gap-0.5 flex-shrink-0">
-                            <span className="text-[6px] font-black text-slate-500 uppercase">Lean</span>
-                            <select 
-                              value={sig.politicalBias ?? 'None'} onChange={e => updateSignal(sig.id, { politicalBias: e.target.value as PoliticalLean })}
-                              className={`p-1 rounded text-[7px] font-black border outline-none min-w-0 ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200'}`}
-                            >
-                              {(['None', 'Left', 'Center', 'Right'] as const).map(l => <option key={l} value={l}>{l}</option>)}
-                            </select>
-                          </div>
-                          <div className="flex items-center gap-0.5 flex-shrink-0">
-                            <span className="text-[6px] font-black text-slate-500 uppercase">Trust</span>
-                            <input 
-                              type="number" min={0} max={100} value={sig.trustScore ?? 50}
-                              onChange={e => updateSignal(sig.id, { trustScore: Math.min(100, Math.max(0, parseInt(e.target.value, 10) || 0)) })}
-                              className={`w-10 p-1 rounded text-[7px] font-black border outline-none ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200'}`}
-                            />
-                          </div>
-                          <div className="flex items-center gap-0.5 flex-shrink-0">
-                            <span className="text-[6px] font-black text-slate-500 uppercase whitespace-nowrap" title="Prior legal convictions">Conv.</span>
-                            <select 
-                              value={sig.priorConvictions ?? 'Unknown'}
-                              onChange={e => updateSignal(sig.id, { priorConvictions: e.target.value as PriorConvictions })}
-                              className={`p-1 rounded text-[7px] font-black border outline-none min-w-0 ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200'}`}
-                              title="Prior legal convictions"
-                            >
-                              <option value="Unknown">Unk</option>
-                              <option value="Yes">Yes</option>
-                              <option value="No">No</option>
-                            </select>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handlePinToRegistry({ id: sig.id, value: sig.value, category: sig.category })}
-                            disabled={pinningGlobal === sig.id || isPinned}
-                            className={`px-2 py-1 rounded-lg text-[7px] font-black uppercase border disabled:opacity-100 ${
-                              isPinned
-                                ? 'border-amber-500/60 bg-amber-500/15 text-amber-600 dark:text-amber-300 cursor-not-allowed'
-                                : 'border-indigo-500/50 text-indigo-500 hover:bg-indigo-500/10'
-                            }`}
-                            title={isPinned
-                              ? `Already pinned globally as ${pinnedEntry?.category}`
-                              : 'Pin this subject as a global default type for future documents'}
-                          >
-                            {isPinned
-                              ? 'Pinned global'
-                              : pinningGlobal === sig.id
-                              ? 'Saving…'
-                              : 'Pin global'}
-                          </button>
-                        </div>
-                        )}
-                      </div>
-                    ); })}
-                 </div>
-              </div>
+              <ReaderSignalsPanel session={session} />
             ) : sidebarMode === 'intel' ? (
               <div className="space-y-6">
                 <div className="space-y-3">

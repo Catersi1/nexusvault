@@ -8,6 +8,8 @@ import { analyzeDocumentWithClaude, hasClaudeApiKey } from '../services/ClaudeSe
 import { VaultService } from '../services/vaultService';
 import { retrieve } from '../services/RagService';
 import { hashForCache, keywordOverlapScore } from '../utils/llmCacheUtils';
+import { extractStructuredData, isWebGPUAvailable, type ExtractedStructuredData } from '../services/llmService';
+import { isWebLlmEnabled } from '../services/ollamaService';
 
 export interface AnalyzeProviderOptions {
   ragEnabled: boolean;
@@ -48,8 +50,56 @@ export async function preflightAnalysisProvider(provider: LLMProvider): Promise<
     if (!hasClaudeApiKey()) {
       return 'Run AI failed: Claude API key not set. Configure it in Settings.';
     }
+  } else if (provider === 'webllm') {
+    if (!isWebLlmEnabled()) {
+      return 'Run AI failed: In-browser WebLLM is off. Turn it on under Settings → Advanced.';
+    }
+    if (!(await isWebGPUAvailable())) {
+      return 'Run AI failed: WebGPU is not available in this browser.';
+    }
   }
   return null;
+}
+
+function webLlmEntities(extracted: ExtractedStructuredData): { name: string; type: string }[] {
+  const entities: { name: string; type: string }[] = [];
+  if (Array.isArray(extracted.entities)) {
+    for (const entry of extracted.entities) {
+      if (entry && typeof entry === 'object' && 'name' in entry) {
+        const name = String((entry as { name?: string }).name || '').trim();
+        const type = String((entry as { type?: string }).type || 'Other');
+        if (name) entities.push({ name, type });
+      }
+    }
+    return entities;
+  }
+  if (extracted.entities && typeof extracted.entities === 'object') {
+    for (const [type, names] of Object.entries(extracted.entities as Record<string, string[]>)) {
+      for (const name of names || []) {
+        if (name?.trim()) entities.push({ name: name.trim(), type });
+      }
+    }
+  }
+  return entities;
+}
+
+function analysisFromWebLlm(doc: DocumentData, extracted: ExtractedStructuredData) {
+  const entities = webLlmEntities(extracted);
+  const locations = entities
+    .filter((entity) => /loc/i.test(entity.type))
+    .map((entity) => ({ name: entity.name, lat: 0, lng: 0 }));
+  return {
+    suggested_title: doc.title,
+    doc_type: 'Forensic Unit',
+    ai_context: extracted.summary || extracted.rawInsights || extracted.raw || '',
+    full_ocr_text: doc.textContent,
+    entities,
+    locations,
+    timeline: [],
+    hotWords: [],
+    author: doc.author,
+    publisher: doc.publisher,
+  };
 }
 
 function localAnalysisFromRag(doc: DocumentData, ragContext: string) {
@@ -88,6 +138,11 @@ export async function analyzeDocumentWithActiveProvider(
   options: AnalyzeProviderOptions
 ): Promise<any> {
   const { ragEnabled, maxRagChunks, minimizeApiCalls, onGeminiApiCall } = options;
+
+  if (provider === 'webllm') {
+    const extracted = await extractStructuredData(doc.textContent || '', { temperature: 0.1, maxTokens: 1024 });
+    return analysisFromWebLlm(doc, extracted);
+  }
 
   if (provider === 'ollama') {
     return analyzeDocumentOllama(getOllamaModel(), doc.title, doc.textContent || '');
@@ -179,6 +234,8 @@ export function formatRunAiFailure(provider: LLMProvider, err: unknown): string 
     } else {
       hint = message ? `Run AI failed: ${message.slice(0, 90)}${message.length > 90 ? '…' : ''}` : hint;
     }
+  } else if (provider === 'webllm') {
+    hint = message ? `Run AI failed: ${message.slice(0, 90)}${message.length > 90 ? '…' : ''}` : 'Run AI failed: WebLLM could not run in this browser.';
   } else {
     hint = message ? `Run AI failed: ${message.slice(0, 90)}${message.length > 90 ? '…' : ''}` : hint;
   }
