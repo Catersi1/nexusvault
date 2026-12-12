@@ -54,6 +54,6 @@ The canvas / `GraphService` graph is the one Process and Run AI update. The Grap
 
 ## Still open
 
-`KgLibraryView.tsx` is still one large file. Transformers NER and the Tagalog translator still download models on first use unless local files are configured. Settings and the reader transcript are split further, but the page chrome around them remains in the parent views.
+The graph library state lives in `hooks/useKgLibrary.ts`. The spreadsheet tables are `components/kg/KgGraphTables.tsx` and `components/kg/KgVaultTables.tsx`. Conversions are tested in `components/kg/kgLibraryModel.test.ts`. Transformers NER and the Tagalog translator still download models on first use unless local files are configured. The page chrome around Settings and the reader remains in the parent views.
 
 After the Neo4j password is rotated, purging it from git history is still an owner step. A later pass can split the Graph library the same way, and can add a browser check that the Locations map draws the local marker.
