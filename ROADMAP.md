@@ -22,6 +22,7 @@ Local-first investigator. Cloud providers stay off unless the user turns one on.
 - Canvas can ask Ollama for typed relationships such as employed_by. That button is the only trigger. A typed link replaces a same-document “mentioned with” edge.
 - Case Logic has a case-file note. It is saved with the vault, included in the local report, and available to local retrieval.
 - The timeline can be filtered by date, place, note, or source document without leaving the machine.
+- The graph store is local. Boot builds a graph from vault entities when none is saved. Graph library → Vault reads that store. Neo4j is not required to build, run, or test.
 
 ## Next
 
@@ -30,4 +31,4 @@ Local-first investigator. Cloud providers stay off unless the user turns one on.
 
 ## Owner
 
-Rotate `NEO4J_PASSWORD` and the username from `.env.rtf`. Those values are still in old commits. Set `NEO4J_BRIDGE_API_KEY` if the bridge stays running. Do not commit a live Gemini key.
+A Neo4j password and username from `.env.rtf` can still be in old commits. Rotate them if that database was real, then purge history yourself if you want the values gone. The app does not use them. Do not commit a live Gemini key.

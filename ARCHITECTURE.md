@@ -10,17 +10,17 @@ Local-first forensic document app. Vite 6, React 19, TypeScript. The vault is In
 | --- | --- |
 | `App.tsx` | Boot screen vs main shell. |
 | `components/AppShell.tsx` | Sidebar, tab routing, file inputs. Settings export uses the same vault download as Library. |
-| `hooks/useVaultSession.ts` | Hydrate the vault, debounced save, unload backup. Neo4j auto-push still runs only when that setting is on. |
+| `hooks/useVaultSession.ts` | Hydrate the vault, debounced save, unload backup. The graph is saved in the vault. |
 | `hooks/useDocumentPipeline.ts` | Upload, OCR queue, local NLP, Run AI, RAG re-embed. |
 | `hooks/useReaderSession.ts` | Reader state and signal / event / location actions. |
 | `hooks/useSettingsController.ts` | Settings state, provider choice, Xenova and RAG controls. |
 | `components/reader/` | Reader pieces: signal ledger, offline LLM result, shared constants. |
-| `components/settings/` | Advanced (Neo4j + WebLLM flag), LLM provider, vault integrity. |
+| `components/settings/` | Advanced (local graph note + WebLLM flag), LLM provider, vault integrity. |
 | `components/quarantine/` | `PremiumTools` and `LiveInterrogation`. Not mounted. |
 | `pipeline/analyzeWithProvider.ts` | The only Run AI entry. Ollama, Gemini, LM Studio, Grok, Kimi, Claude, and flagged WebLLM. |
 | `services/pdfjsSetup.ts` | Bundled pdf.js 3.11.174 and its worker. No CDN. |
 | `services/GraphService.ts` | In-browser graph. This is the source of truth for the investigator. |
-| `server/neo4jBridge.mjs` | Optional. Hidden until Settings → Advanced → Show Neo4j bridge. |
+| `services/graphStore/` | Local graph index. Search, neighbors, and short paths stay in the browser. |
 | `kg_extractor/` | Optional Python batch tool. It can write JSON the Graph library opens. It is not the app graph. |
 
 IndexedDB store names and the document shape in `types.ts` are unchanged.
@@ -46,7 +46,7 @@ pdf.js and Tailwind are compiled into the Vite build. The core loop (upload, OCR
 
 ## Graph
 
-The canvas / `GraphService` graph is the one Process and Run AI update. The Graph library opens local JSON by default. The Neo4j source button and the Neo4j settings block appear only when Advanced is on (or auto-sync was already enabled, so that control stays reachable). `kg_extractor/` is documented as an optional side tool in its README.
+The canvas / `GraphService` graph is the one Process and Run AI update. That serialized graph is the local graph store. The Graph library opens local JSON by default, and its Vault tab reads the same store. `kg_extractor/` is documented as an optional side tool in its README. Neo4j is not part of setup.
 
 ## Tests
 
@@ -56,4 +56,4 @@ The canvas / `GraphService` graph is the one Process and Run AI update. The Grap
 
 The graph library state lives in `hooks/useKgLibrary.ts`. The spreadsheet tables are `components/kg/KgGraphTables.tsx` and `components/kg/KgVaultTables.tsx`. Conversions are tested in `components/kg/kgLibraryModel.test.ts`. Transformers NER and the Tagalog translator still download models on first use unless local files are configured. The page chrome around Settings and the reader remains in the parent views.
 
-After the Neo4j password is rotated, purging it from git history is still an owner step. A later pass can split the Graph library the same way, and can add a browser check that the Locations map draws the local marker.
+A Neo4j password from an old commit may still be in git history. Rotating it and purging history is an owner step. The app does not read that password.

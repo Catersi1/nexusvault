@@ -2,6 +2,8 @@
 
 Reviewed the tree at `cursor/phase4-graph-library-2d0c` (`f581c309`), including app code, the Neo4j bridge, `kg_extractor`, scripts, config, and the files parked in `_unrelated/`. This is a read of the current tip, not only the files the earlier phases edited.
 
+Update: Neo4j is no longer required. The graph lives in the vault (`services/graphStore/`). The bridge server and the `neo4j-driver` package are not part of setup. H1 and L6 described that bridge; they do not apply to the running app. A password from an old commit can still be in git history.
+
 Severity: **high** should be fixed before anyone else runs the bridge or ships a build with a cloud key. **Medium** is a real bug, leak, or offline break. **Low** is debt. Nothing here was merged.
 
 ## Findings
