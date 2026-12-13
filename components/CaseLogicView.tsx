@@ -11,6 +11,7 @@ import { generateAiHypothesisKimi } from '../services/KimiService';
 import { generateAiHypothesisClaude } from '../services/ClaudeService';
 import { retrieve } from '../services/RagService';
 import VaultAskPanel from './VaultAskPanel';
+import { buildInvestigationReport } from '../pipeline/investigationReport';
 
 interface Props {
   logic: CaseLogic;
@@ -175,9 +176,27 @@ const CaseLogicView: React.FC<Props> = ({ logic, setLogic, documents, canvasNode
                 <p className="text-sm text-slate-500 font-bold uppercase tracking-widest">Cross-sectional Hypothesis Mapping</p>
              </div>
           </div>
-          <div className={`px-4 py-2 border rounded-xl flex items-center gap-2 ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
-             <ShieldCheck size={14} className="text-indigo-500" />
-             <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Vault Security: Active</span>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                const markdown = buildInvestigationReport(documents, logic);
+                const url = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown' }));
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = 'investigation-report.md';
+                link.click();
+                URL.revokeObjectURL(url);
+              }}
+              className={`px-4 py-2 border rounded-xl flex items-center gap-2 text-[10px] font-black uppercase tracking-widest ${isDarkMode ? 'bg-slate-900 border-slate-800 text-slate-200' : 'bg-white border-slate-200 text-slate-700'}`}
+            >
+              <FileText size={14} className="text-indigo-500" />
+              Export report
+            </button>
+            <div className={`px-4 py-2 border rounded-xl flex items-center gap-2 ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+               <ShieldCheck size={14} className="text-indigo-500" />
+               <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Vault Security: Active</span>
+            </div>
           </div>
         </header>
 
