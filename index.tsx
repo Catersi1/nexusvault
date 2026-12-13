@@ -24,6 +24,7 @@ if (!rootElement) {
 } else {
   try {
     class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
+      declare readonly props: Readonly<{ children: React.ReactNode }>;
       state = { error: null as Error | null };
       static getDerivedStateFromError(error: Error) {
         return { error };

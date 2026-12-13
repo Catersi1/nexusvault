@@ -92,8 +92,8 @@ const AppShell: React.FC<Props> = ({ session, pipeline }) => {
 
   const {
     statusMessage, mappingProgress, nlpRunningDocId, runAiRunningDocId, runAiProgress,
-    runOcr, handleBatchProcess, handleReEmbedVault, handleDeepScan, handleRunAiScan,
-    handleFullPipeline, handleNeuralLink, handleUpload, handleOcrReupload,
+    runOcr, handleBatchProcess, handleReEmbedVault, handleDeepScan,
+    handleFullPipeline, handleUpload, handleOcrReupload,
     triggerFileInput, triggerFolderInput, triggerImportInput,
     fileInputRef, folderInputRef, importInputRef, ocrReuploadInputRef,
   } = pipeline;
@@ -262,13 +262,8 @@ const AppShell: React.FC<Props> = ({ session, pipeline }) => {
               onFolderUpload={triggerFolderInput}
               onRestore={noopLibrary}
               onExport={handleLibraryExportVault}
-              onExportCSV={noopLibrary}
               onImport={triggerImportInput}
               onUpdateDoc={handleUpdateDoc}
-              onInitialize={runOcr}
-              onDeepScan={handleDeepScan}
-              onNeuralLink={handleNeuralLink}
-              onRunAiScan={handleRunAiScan}
               onFullPipeline={handleFullPipeline}
               onBatchProcess={handleBatchProcess}
               uploading={uploading}

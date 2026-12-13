@@ -12,10 +12,10 @@ Local-first investigator. Cloud providers stay off unless the user turns one on.
 - Bridge CORS limited to loopback. Production builds do not embed `GEMINI_API_KEY`.
 - Offline geocoding and map tiles skipped. Vault import is checked before stores are cleared.
 - Incremental document saves: only changed documents are written. A refresh still reads the full vault from IndexedDB.
+- Dev-port scripts kill Node, npm, or Vite only. Path queries use a fixed hop list. `tsc --noEmit` is clean. Unused library callbacks are gone.
 
 ## Next
 
-- Low-severity cleanup from the review: safer dev-port killer, Cypher hop list, type errors.
 - Offline search across title, text, and entities.
 - Ask the vault with Ollama, answers citing the source document.
 - Accessibility on the library search and the main landmark.
