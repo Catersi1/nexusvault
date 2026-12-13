@@ -1,0 +1,2 @@
+Alice Chen works for Acme Corp in New York. Bob Hale preceded her at Acme Corp and is located in Boston.
+On 12 March 2024 Alice Chen and Bob Hale reviewed the layoff list together.
