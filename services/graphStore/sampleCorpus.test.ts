@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deserializeGraph } from '../GraphService';
-import { ingestSampleFiles, loadSampleFiles } from './sampleCorpus';
+import { ingestSampleFiles } from './sampleCorpus';
 import { parseTimelineDate } from '../../utils/timelineDates';
 import { cooccurrenceSpan } from './cooccurrence';
 
 describe('bundled sample documents', () => {
   it('ingests every sample with the offline pipeline', () => {
-    const files = loadSampleFiles(join(process.cwd(), 'public/samples'));
+    const directory = join(process.cwd(), 'public/samples');
+    const files = readdirSync(directory).filter((name) => name.endsWith('.txt')).sort().map((filename) => ({
+      filename,
+      text: readFileSync(join(directory, filename), 'utf8'),
+    }));
     expect(files.map((file) => file.filename)).toEqual(['acme-memo.txt', 'harbor-letter.txt', 'hearing-gap.txt']);
     const { documents, graph } = ingestSampleFiles(files);
     const serialized = deserializeGraph(graph);

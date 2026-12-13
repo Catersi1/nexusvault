@@ -1,5 +1,3 @@
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
 import type { DocumentData, Entity } from '../../types';
 import { GeminiService } from '../geminiService';
 import { buildGraph, deserializeGraph } from '../GraphService';
@@ -49,13 +47,6 @@ export function documentFromSample(filename: string, text: string): DocumentData
     docBias: 'None',
     docCategory: analysis.doc_type,
   };
-}
-
-export function loadSampleFiles(directory: string): Array<{ filename: string; text: string }> {
-  return readdirSync(directory)
-    .filter((name) => name.endsWith('.txt'))
-    .sort()
-    .map((filename) => ({ filename, text: readFileSync(join(directory, filename), 'utf8') }));
 }
 
 export function ingestSampleFiles(files: Array<{ filename: string; text: string }>) {
