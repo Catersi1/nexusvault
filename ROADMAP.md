@@ -20,10 +20,12 @@ Local-first investigator. Cloud providers stay off unless the user turns one on.
 - Local graph build keeps people and organizations from processed documents, records every source document on the node, and links entities that appear in the same document. No network call.
 - Reader signal, event, intel, and location forms have labels. Enter in a single-line field submits the form. Icon buttons have names.
 - Canvas can ask Ollama for typed relationships such as employed_by. That button is the only trigger. A typed link replaces a same-document “mentioned with” edge.
+- Case Logic has a case-file note. It is saved with the vault, included in the local report, and available to local retrieval.
 
 ## Next
 
-- A case-file note on Case Logic that is saved with the vault and included in the local report.
+- Filter the timeline by text on this machine.
+- Reader controls beyond the sidebar forms, if a pass still finds unlabeled icon buttons.
 
 ## Owner
 

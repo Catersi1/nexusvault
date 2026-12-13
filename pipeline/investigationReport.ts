@@ -7,6 +7,9 @@ export function buildInvestigationReport(documents: DocumentData[], logic: CaseL
   if (logic.hypothesis.trim()) {
     lines.push('## Hypothesis', '', logic.hypothesis.trim(), '');
   }
+  if ((logic.notes || '').trim()) {
+    lines.push('## Case file', '', (logic.notes || '').trim(), '');
+  }
   if (logic.aiHypothesis.trim()) {
     lines.push('## Model hypothesis', '', logic.aiHypothesis.trim(), '');
   }

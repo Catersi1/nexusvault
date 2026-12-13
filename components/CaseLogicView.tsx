@@ -200,6 +200,19 @@ const CaseLogicView: React.FC<Props> = ({ logic, setLogic, documents, canvasNode
           </div>
         </header>
 
+        <section className={`p-6 rounded-3xl border ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`} aria-labelledby="case-file-heading">
+          <label htmlFor="case-file-notes" id="case-file-heading" className="text-sm font-black uppercase tracking-widest block mb-2">Case file</label>
+          <p className="text-xs text-slate-500 mb-3">Notes stay in this vault and are included in the exported report.</p>
+          <textarea
+            id="case-file-notes"
+            value={logic.notes ?? ''}
+            onChange={(event) => setLogic({ ...logic, notes: event.target.value })}
+            rows={5}
+            className={`w-full p-3 rounded-xl text-sm border focus-visible:ring-2 focus-visible:ring-indigo-400 ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}
+            placeholder="What you are trying to prove, what is still missing, and where to look next."
+          />
+        </section>
+
         <VaultAskPanel documents={documents} isDarkMode={isDarkMode} />
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">

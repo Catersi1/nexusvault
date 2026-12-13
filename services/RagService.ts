@@ -322,6 +322,11 @@ export function buildChunksFromVault(
       sources.push({ text: chunk, metadata: { type: 'hypothesis' } });
     }
   }
+  if (caseLogic?.notes?.trim()) {
+    for (const chunk of chunkText(caseLogic.notes)) {
+      sources.push({ text: chunk, metadata: { type: 'hypothesis' } });
+    }
+  }
 
   return sources;
 }

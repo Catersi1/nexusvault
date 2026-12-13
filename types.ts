@@ -201,6 +201,8 @@ export interface CaseLogic {
   aiHypothesis: string;
   facts: string[];
   actors: string[];
+  /** Freeform case file. Older vaults omit this. */
+  notes?: string;
 }
 
 /** A single chunk in the case-logic RAG knowledge base. Used to guide the LLM when synthesizing hypotheses. */
