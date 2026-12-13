@@ -30,32 +30,30 @@ IndexedDB store names and the document shape in `types.ts` are unchanged.
 1. Upload writes a pending `DocumentData` and the PDF bytes into the vault.
 2. OCR uses the bundled pdf.js build. Text items are grouped into lines (y position and `hasEOL`) so labels such as `Author:` stay on their own line. A local heuristic pass follows. At most two documents run at once.
 3. NLP optionally translates Tagalog, tries in-browser Transformers NER, then always runs `performLocalNer`. A missing model falls back to the heuristic.
-4. Run AI calls `analyzeDocumentWithActiveProvider` only.
+4. Run AI calls `analyzeDocumentWithActiveProvider` only. Wiki profiles and case hypotheses are a different shape, so they call `dispatchByProvider` in `pipeline/dispatchLlm.ts` instead of that document analyzer. The provider switch itself is shared. WebLLM synthesis still uses the caller's local handler.
    - New installs with an empty vault persist `ollama` as the provider.
    - An existing vault that never saved a provider is written as `gemini`, which is what those installs already used.
    - A saved provider is left alone.
    - WebLLM is off until `VITE_ENABLE_WEBLLM=true` or the Advanced checkbox. It then shows up in the same provider list and uses `extractStructuredData`.
-   - Wiki synthesis and case hypothesis still call their own helpers. When the provider is WebLLM they use Ollama, because WebLLM is the document Run AI path.
+   - Those synthesis handlers for WebLLM call Ollama. WebLLM itself stays on document Run AI.
 5. The vault hook persists about 800ms after a change.
 
 Library **Process** is still OCR, then NLP, then Run AI only when Minimize API calls is off or Deep AI Scan is on.
 
 ## What is local
 
-pdf.js and Tailwind are compiled into the Vite build. The core loop (upload, OCR, local NLP) does not request a CDN. Google Fonts are not loaded; the UI uses system font stacks. Leaflet marker images in Locations still point at unpkg and are not part of that loop.
+pdf.js and Tailwind are compiled into the Vite build. The core loop (upload, OCR, local NLP) does not request a CDN. Google Fonts are not loaded; the UI uses system font stacks. Leaflet marker images are served from `public/vendor/leaflet/`.
 
 ## Graph
 
 The canvas / `GraphService` graph is the one Process and Run AI update. The Graph library opens local JSON by default. The Neo4j source button and the Neo4j settings block appear only when Advanced is on (or auto-sync was already enabled, so that control stays reachable). `kg_extractor/` is documented as an optional side tool in its README.
 
-## Still large, and phase 3
+## Tests
 
-`KgLibraryView.tsx` is still one large file. `ReaderView` and `SettingsView` are smaller but the page chrome and the RAG / Xenova blocks are still in those files. Transformers NER and the NLLB translator still download models on first use unless local files are configured. There is no automated test around `performLocalNer`.
+`npm test` runs Vitest on `pipeline/`. It checks line grouping, the author and publisher cut, the local name list, and that an explicit Gemini choice does not get sent to Ollama.
 
-Phase 3 should:
+## Still open
 
-1. Add a small test for line-grouped OCR text and `performLocalNer` / author extraction.
-2. Finish splitting the RAG and Xenova settings blocks, and the reader transcript stage, the same way as the signal ledger.
-3. Decide whether wiki and case-hypothesis generation should also go through `analyzeDocumentWithActiveProvider`, or stay as separate local prompts.
-4. Vendor the Leaflet marker icons if the Locations tab must work offline.
-5. After the Neo4j password is rotated, purge it from git history. That is still an owner step.
+`KgLibraryView.tsx` is still one large file. Transformers NER and the Tagalog translator still download models on first use unless local files are configured. Settings and the reader transcript are split further, but the page chrome around them remains in the parent views.
+
+After the Neo4j password is rotated, purging it from git history is still an owner step. A later pass can split the Graph library the same way, and can add a browser check that the Locations map draws the local marker.

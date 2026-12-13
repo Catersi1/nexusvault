@@ -3,8 +3,9 @@ import React, { useState, useMemo } from 'react';
 import { Lightbulb, Scale, Plus, Trash2, Users, Sparkles, RefreshCw, Wand2, ShieldCheck, FileText, Database, Info, BookMarked, Edit2, ChevronDown, ChevronUp } from 'lucide-react';
 import { CaseLogic, DocumentData, CanvasNode, CanvasLink, RagChunk } from '../types';
 import { GeminiService } from '../services/geminiService';
-import { getLLMProvider, getOllamaModel, generateAiHypothesisOllama, ollamaAvailable } from '../services/ollamaService';
-import { generateAiHypothesisLmStudio, checkLmStudioConnection } from '../services/lmStudioService';
+import { getLLMProvider, getOllamaModel, generateAiHypothesisOllama } from '../services/ollamaService';
+import { generateAiHypothesisLmStudio } from '../services/lmStudioService';
+import { dispatchByProvider, providerUsesRetrievedContext } from '../pipeline/dispatchLlm';
 import { generateAiHypothesisGrok } from '../services/GrokService';
 import { generateAiHypothesisKimi } from '../services/KimiService';
 import { generateAiHypothesisClaude } from '../services/ClaudeService';
@@ -68,41 +69,24 @@ const CaseLogicView: React.FC<Props> = ({ logic, setLogic, documents, canvasNode
       const provider = getLLMProvider();
       const summaries = documents.map(d => `[${d.title}]: ${d.aiContext || d.textContent?.slice(0, 500) || ''}`);
       let ragContext = buildRagContext();
-      if ((provider === 'lmstudio' || provider === 'gemini' || provider === 'grok' || provider === 'kimi' || provider === 'claude') && ragEnabled) {
+      if (providerUsesRetrievedContext(provider) && ragEnabled) {
         try {
           const query = (logic.hypothesis || logic.aiHypothesis || summaries.join(' ')).slice(0, 1500);
           const { contextString } = await retrieve(query, maxRagChunks);
           if (contextString) ragContext = contextString + (ragContext ? '\n\n---\n\n' + ragContext : '');
         } catch (_) { /* non-fatal */ }
       }
-      let aiResult: string;
-      if (provider === 'ollama') {
-        aiResult = await generateAiHypothesisOllama(getOllamaModel(), summaries, ragContext);
-      } else if (provider === 'lmstudio') {
-        aiResult = await generateAiHypothesisLmStudio(summaries, ragContext);
-      } else if (provider === 'grok') {
-        aiResult = await generateAiHypothesisGrok(summaries, ragContext);
-      } else if (provider === 'kimi') {
-        aiResult = await generateAiHypothesisKimi(summaries, ragContext);
-      } else if (provider === 'claude') {
-        aiResult = await generateAiHypothesisClaude(summaries, ragContext);
-      } else if (provider === 'webllm') {
-        aiResult = await generateAiHypothesisOllama(getOllamaModel(), summaries, ragContext);
-      } else if (provider === 'gemini' && minimizeApiCalls) {
-        try {
-          if (await ollamaAvailable()) {
-            aiResult = await generateAiHypothesisOllama(getOllamaModel(), summaries, ragContext);
-          } else {
-            const lm = await checkLmStudioConnection();
-            if (lm.ok) aiResult = await generateAiHypothesisLmStudio(summaries, ragContext);
-            else aiResult = await GeminiService.generateAiHypothesis(documents, logic, canvasNodes, canvasLinks, ragContext);
-          }
-        } catch (_) {
-          aiResult = await GeminiService.generateAiHypothesis(documents, logic, canvasNodes, canvasLinks, ragContext);
-        }
-      } else {
-        aiResult = await GeminiService.generateAiHypothesis(documents, logic, canvasNodes, canvasLinks, ragContext);
-      }
+      const aiResult = await dispatchByProvider({
+        provider,
+        minimizeApiCalls,
+        ollama: () => generateAiHypothesisOllama(getOllamaModel(), summaries, ragContext),
+        lmstudio: () => generateAiHypothesisLmStudio(summaries, ragContext),
+        grok: () => generateAiHypothesisGrok(summaries, ragContext),
+        kimi: () => generateAiHypothesisKimi(summaries, ragContext),
+        claude: () => generateAiHypothesisClaude(summaries, ragContext),
+        webllm: () => generateAiHypothesisOllama(getOllamaModel(), summaries, ragContext),
+        gemini: () => GeminiService.generateAiHypothesis(documents, logic, canvasNodes, canvasLinks, ragContext),
+      });
       setLogic({ ...logic, aiHypothesis: aiResult });
     } catch (err) {
       console.error(err);

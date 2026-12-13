@@ -3,8 +3,9 @@ import React, { useState, useMemo, useRef } from 'react';
 import { Users, User, ShieldCheck, Sparkles, DollarSign, Database, FileText, ExternalLink, RefreshCw, Bookmark, Upload, Link2, Camera, Plus, Trash2, ShieldAlert, Heart, Zap, Crosshair, X, Search, Image } from 'lucide-react';
 import { ForensicWiki, DocumentData, StanceType, ForensicRelationship, PoliticalLean } from '../types';
 import { GeminiService } from '../services/geminiService';
-import { getLLMProvider, getOllamaModel, generateForensicWikiOllama, ollamaAvailable } from '../services/ollamaService';
-import { generateForensicWikiLmStudio, checkLmStudioConnection } from '../services/lmStudioService';
+import { getLLMProvider, getOllamaModel, generateForensicWikiOllama } from '../services/ollamaService';
+import { generateForensicWikiLmStudio } from '../services/lmStudioService';
+import { dispatchByProvider, providerUsesRetrievedContext } from '../pipeline/dispatchLlm';
 import { generateForensicWikiGrok } from '../services/GrokService';
 import { generateForensicWikiKimi } from '../services/KimiService';
 import { generateForensicWikiClaude } from '../services/ClaudeService';
@@ -133,41 +134,24 @@ const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkM
       const contexts = associatedDocs.map(d => d.aiContext || d.textContent.substring(0, 500));
       const provider = getLLMProvider();
       let ragContext: string | undefined;
-      if ((provider === 'lmstudio' || provider === 'gemini' || provider === 'grok' || provider === 'kimi' || provider === 'claude') && ragEnabled) {
+      if (providerUsesRetrievedContext(provider) && ragEnabled) {
         try {
           const query = `${name} ${contexts.join(' ').slice(0, 1000)}`;
           const { contextString } = await retrieve(query, maxRagChunks);
           ragContext = contextString;
         } catch (_) { /* non-fatal */ }
       }
-      let result: { bio?: string; keySignals?: string[]; valuation?: number };
-      if (provider === 'ollama') {
-        result = await generateForensicWikiOllama(getOllamaModel(), name, contexts);
-      } else if (provider === 'lmstudio') {
-        result = await generateForensicWikiLmStudio(name, contexts, ragContext);
-      } else if (provider === 'grok') {
-        result = await generateForensicWikiGrok(name, contexts, ragContext);
-      } else if (provider === 'kimi') {
-        result = await generateForensicWikiKimi(name, contexts, ragContext);
-      } else if (provider === 'claude') {
-        result = await generateForensicWikiClaude(name, contexts, ragContext);
-      } else if (provider === 'webllm') {
-        result = await generateForensicWikiOllama(getOllamaModel(), name, contexts);
-      } else if (provider === 'gemini' && minimizeApiCalls) {
-        try {
-          if (await ollamaAvailable()) {
-            result = await generateForensicWikiOllama(getOllamaModel(), name, contexts);
-          } else {
-            const lm = await checkLmStudioConnection();
-            if (lm.ok) result = await generateForensicWikiLmStudio(name, contexts, ragContext);
-            else result = await GeminiService.generateForensicWiki(name, contexts);
-          }
-        } catch (_) {
-          result = await GeminiService.generateForensicWiki(name, contexts);
-        }
-      } else {
-        result = await GeminiService.generateForensicWiki(name, contexts);
-      }
+      const result = await dispatchByProvider<{ bio?: string; keySignals?: string[]; valuation?: number }>({
+        provider,
+        minimizeApiCalls,
+        ollama: () => generateForensicWikiOllama(getOllamaModel(), name, contexts),
+        lmstudio: () => generateForensicWikiLmStudio(name, contexts, ragContext),
+        grok: () => generateForensicWikiGrok(name, contexts, ragContext),
+        kimi: () => generateForensicWikiKimi(name, contexts, ragContext),
+        claude: () => generateForensicWikiClaude(name, contexts, ragContext),
+        webllm: () => generateForensicWikiOllama(getOllamaModel(), name, contexts),
+        gemini: () => GeminiService.generateForensicWiki(name, contexts),
+      });
       const newId = `wiki-gen-${Date.now()}`;
       const newWiki: ForensicWiki = {
         id: newId, name, category: 'AI Generated',
