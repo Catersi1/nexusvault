@@ -18,10 +18,10 @@ Local-first investigator. Cloud providers stay off unless the user turns one on.
 - Case Logic can download a markdown investigation report. The file is built on this machine and does not include PDF bytes.
 - Skip link, labeled library search, section navigation, and a focusable main landmark.
 - Local graph build keeps people and organizations from processed documents, records every source document on the node, and links entities that appear in the same document. No network call.
+- Reader signal, event, intel, and location forms have labels. Enter in a single-line field submits the form. Icon buttons have names.
 
 ## Next
 
-- Reader form labels and keyboard access on the document stage.
 - Typed relationships (for example “employed by”) from Ollama, only when the user runs that step.
 
 ## Owner

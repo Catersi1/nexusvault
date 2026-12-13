@@ -141,10 +141,11 @@ export function ReaderDocumentStage({ session }: { session: ReaderSession }) {
                      </div>
                    ) : editingOcrText ? (
                      <div className="space-y-2">
-                       <p className="text-[9px] font-black uppercase text-slate-500 mb-1">
+                       <label htmlFor="reader-ocr-text" className="text-[9px] font-black uppercase text-slate-500 mb-1 block">
                          Clean extracted text (edits affect Process / Deep Scan)
-                       </p>
+                       </label>
                        <textarea
+                         id="reader-ocr-text"
                          value={editedOcrText ?? doc.textContent}
                          onChange={(e) => setEditedOcrText(e.target.value)}
                          className={`w-full min-h-[18rem] rounded-2xl p-4 text-sm md:text-base leading-relaxed font-mono outline-none border resize-y ${
@@ -199,7 +200,7 @@ export function ReaderDocumentStage({ session }: { session: ReaderSession }) {
                  ) : (
                    doc.pagePreviews.map((p, i) => (
                      <div key={i} id={`page-image-${i+1}`} className="w-full rounded-2xl border-2 shadow-xl overflow-hidden dark:border-slate-800">
-                       <img src={p} className="w-full h-auto" draggable={false} />
+                       <img src={p} alt={`Page ${i + 1} of ${doc.title}`} className="w-full h-auto" draggable={false} />
                        <div className="bg-slate-900 text-white text-[10px] font-black p-2 text-center uppercase tracking-[0.2em]">Source Capture • Page {i+1}</div>
                      </div>
                    ))
