@@ -518,7 +518,8 @@ export class GeminiService {
     }
 
     const downloadLink = operation.response?.generatedVideos?.[0]?.video?.uri;
-    const response = await fetch(`${downloadLink}&key=${process.env.API_KEY}`);
+    if (!downloadLink) throw new Error('Video download link missing');
+    const response = await fetch(downloadLink);
     const blob = await response.blob();
     return URL.createObjectURL(blob);
   }

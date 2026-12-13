@@ -5,6 +5,7 @@ import path from 'path';
 import type { Plugin } from 'vite';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+import { isPathInsideRoot } from './utils/safePath';
 
 /**
  * Map ~/Downloads/xenova (or VITE_XENOVA_FILES_DIR) to URL /models/ for @xenova/transformers.
@@ -75,7 +76,7 @@ function serveXenovaDownloadsDir(xenovaDir: string): Plugin {
           return;
         }
         const filePath = path.join(resolvedRoot, decodeURIComponent(sub));
-        if (!filePath.startsWith(resolvedRoot)) {
+        if (!isPathInsideRoot(resolvedRoot, filePath)) {
           send404('Invalid path', 'text/plain; charset=utf-8');
           return;
         }
@@ -187,8 +188,9 @@ export default defineConfig(({ mode }) => {
       },
       plugins: [serveXenovaDownloadsDir(xenovaDir), react()],
       define: {
-        'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY),
-        'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY)
+        // Production bundles must not contain a cloud key. Dev still reads GEMINI_API_KEY.
+        'process.env.API_KEY': JSON.stringify(mode === 'development' ? env.GEMINI_API_KEY : ''),
+        'process.env.GEMINI_API_KEY': JSON.stringify(mode === 'development' ? env.GEMINI_API_KEY : '')
       },
       resolve: {
         alias: {
