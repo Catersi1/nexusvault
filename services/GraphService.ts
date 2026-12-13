@@ -194,12 +194,21 @@ export function addFromAiRelations(
     if (!graph.hasNode(srcId)) graph.addNode(srcId, { label: src, type: 'Other', color: NODE_COLORS.Other });
     if (!graph.hasNode(tgtId)) graph.addNode(tgtId, { label: tgt, type: 'Other', color: NODE_COLORS.Other });
 
+    const nextType = rel.type || 'related';
+    const nextEvidence = rel.evidence?.slice(0, 300);
     if (!graph.hasDirectedEdge(srcId, tgtId)) {
       graph.addDirectedEdge(srcId, tgtId, {
-        type: rel.type || 'related',
-        evidence: rel.evidence?.slice(0, 300),
+        type: nextType,
+        evidence: nextEvidence,
         evidenceDocIds: evidenceDocId ? [evidenceDocId] : [],
       });
+    } else if (nextType !== 'mentioned with') {
+      const edge = graph.edge(srcId, tgtId);
+      if (edge && graph.getEdgeAttribute(edge, 'type') === 'mentioned with') {
+        graph.setEdgeAttribute(edge, 'type', nextType);
+        if (nextEvidence) graph.setEdgeAttribute(edge, 'evidence', nextEvidence);
+        if (evidenceDocId) graph.setEdgeAttribute(edge, 'evidenceDocIds', [evidenceDocId]);
+      }
     }
   });
 }
