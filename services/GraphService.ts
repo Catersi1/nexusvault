@@ -5,6 +5,7 @@
  */
 
 import { DirectedGraph } from 'graphology';
+import { collapseAliasNodes } from './graphStore/entityAliases';
 import type { DocumentData, ManualSignal, ForensicWiki } from '../types';
 
 export type GraphNodeAttributes = {
@@ -13,6 +14,8 @@ export type GraphNodeAttributes = {
   color?: string;
   stance?: string; // Opposition | Friend | Pro | Neutral
   evidenceDocIds?: string[];
+  /** Other labels collapsed into this node. */
+  aliases?: string[];
 };
 
 export type GraphEdgeAttributes = {
@@ -264,5 +267,6 @@ export function buildGraph(
   const g = graph || createGraph();
   addFromNer(g, documents, wikis);
   linkCooccurringEntities(g, documents);
+  collapseAliasNodes(g);
   return serializeGraph(g);
 }

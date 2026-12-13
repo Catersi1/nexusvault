@@ -7,6 +7,7 @@ import { FileJson, Trash2, RefreshCw, Database, LayoutGrid } from 'lucide-react'
 import { useKgLibrary } from '../hooks/useKgLibrary';
 import { KgGraphTables } from './kg/KgGraphTables';
 import { GraphPathFinder } from './kg/GraphPathFinder';
+import { EntityAliasForm } from './kg/EntityAliasForm';
 import { KgVaultTables } from './kg/KgVaultTables';
 export type { KgLibraryCanvasPayload } from './kg/kgLibraryModel';
 
@@ -19,6 +20,7 @@ export default function KgLibraryView(props: {
   ragChunks?: import('../types').RagChunk[];
   caseLogic?: import('../types').CaseLogic | null;
   graphSerialized?: import('../services/GraphService').SerializedGraphState | null;
+  onGraphChange?: (graph: import('../services/GraphService').SerializedGraphState) => void;
 }) {
   const kg = useKgLibrary(props);
   const {
@@ -213,6 +215,13 @@ export default function KgLibraryView(props: {
             )}
           <div className="mt-3">
             <GraphPathFinder serialized={props.graphSerialized ?? null} isDarkMode={isDarkMode} />
+            <div className="mt-2">
+              <EntityAliasForm
+                serialized={props.graphSerialized ?? null}
+                onGraphChange={props.onGraphChange}
+                isDarkMode={isDarkMode}
+              />
+            </div>
           </div>
         </div>
       )}
