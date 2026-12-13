@@ -310,29 +310,34 @@ export class GeminiService {
     return out.slice(0, 40);
   }
 
-  /** Geocode place names via OpenStreetMap Nominatim (free, no key). Respects 1 req/sec; returns locations with lat/lng or 0,0. */
+  /** Geocode place names via OpenStreetMap Nominatim when online. Offline names stay at 0,0 and are not sent. */
   static async geocodeLocations(names: string[]): Promise<{ name: string; lat: number; lng: number }[]> {
-    const results: { name: string; lat: number; lng: number }[] = [];
     const unique = Array.from(new Set(names.map(n => n.trim()).filter(Boolean))).slice(0, 15);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return unique.map((name) => ({ name, lat: 0, lng: 0 }));
+    }
+    const results: { name: string; lat: number; lng: number }[] = [];
     for (let i = 0; i < unique.length; i++) {
       const name = unique[i];
+      let reachedNetwork = false;
       try {
         const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(name)}&limit=1`;
         const res = await fetch(url, { headers: { 'Accept': 'application/json', 'User-Agent': 'DocumindNexus/1.0' } });
+        reachedNetwork = true;
         if (!res.ok) {
           results.push({ name, lat: 0, lng: 0 });
-          continue;
-        }
-        const json = await res.json();
-        if (Array.isArray(json) && json[0]?.lat != null && json[0]?.lon != null) {
-          results.push({ name, lat: parseFloat(json[0].lat), lng: parseFloat(json[0].lon) });
         } else {
-          results.push({ name, lat: 0, lng: 0 });
+          const json = await res.json();
+          if (Array.isArray(json) && json[0]?.lat != null && json[0]?.lon != null) {
+            results.push({ name, lat: parseFloat(json[0].lat), lng: parseFloat(json[0].lon) });
+          } else {
+            results.push({ name, lat: 0, lng: 0 });
+          }
         }
       } catch {
         results.push({ name, lat: 0, lng: 0 });
       }
-      if (i < unique.length - 1) await new Promise(r => setTimeout(r, 1100));
+      if (reachedNetwork && i < unique.length - 1) await new Promise(r => setTimeout(r, 1100));
     }
     return results;
   }

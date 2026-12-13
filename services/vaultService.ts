@@ -13,6 +13,19 @@ const MIRROR_PREFIX = "nexus_vault_mirror_";
 const UNLOAD_BACKUP_KEY = "nexus_unload_backup";
 const UNLOAD_BACKUP_MAX_BYTES = 4 * 1024 * 1024; // 4MB to stay under localStorage limits
 
+/** Reject a backup before any store is cleared. */
+export function parseVaultBundle(jsonString: string): Record<string, unknown> {
+  const bundle = JSON.parse(jsonString);
+  if (!bundle || typeof bundle !== 'object' || Array.isArray(bundle)) {
+    throw new Error('Vault file must be a JSON object');
+  }
+  const record = bundle as Record<string, unknown>;
+  if (record.documents != null && !Array.isArray(record.documents)) {
+    throw new Error('Vault documents must be an array');
+  }
+  return record;
+}
+
 export class VaultService {
   private static db: IDBDatabase | null = null;
   private static connectionPromise: Promise<IDBDatabase> | null = null;
@@ -201,7 +214,7 @@ export class VaultService {
   }
 
   static async importVault(jsonString: string): Promise<void> {
-    const bundle = JSON.parse(jsonString);
+    const bundle = parseVaultBundle(jsonString);
     const db = await this.getDB();
     const tx = db.transaction([STORE_DOCS, STORE_STATE], "readwrite");
     const docStore = tx.objectStore(STORE_DOCS);
@@ -210,7 +223,7 @@ export class VaultService {
     docStore.clear();
     stateStore.clear();
     
-    if (bundle.documents) bundle.documents.forEach((d: any) => docStore.put(d));
+    if (Array.isArray(bundle.documents)) bundle.documents.forEach((d: any) => docStore.put(d));
     if (bundle.caseLogic) stateStore.put(bundle.caseLogic, "caseLogic");
     if (bundle.canvas) stateStore.put(bundle.canvas, "canvas");
     if (bundle.graph) stateStore.put(bundle.graph, "graph");
@@ -226,7 +239,8 @@ export class VaultService {
     return new Promise((res) => {
       tx.oncomplete = () => {
         // Hydrate mirror immediately on import
-        localStorage.setItem(`${MIRROR_PREFIX}doc_count`, (bundle.documents?.length || 0).toString());
+        const docCount = Array.isArray(bundle.documents) ? bundle.documents.length : 0;
+        localStorage.setItem(`${MIRROR_PREFIX}doc_count`, docCount.toString());
         try {
           if (typeof window !== 'undefined' && bundle.entityRegistry) {
             window.dispatchEvent(new CustomEvent('nexus-entity-registry-changed'));
@@ -254,7 +268,7 @@ export class VaultService {
   }
 
   /** Restore from unload backup if present (e.g. user refreshed before debounced sync wrote to IndexedDB). */
-  static getUnloadBackup(): typeof import("../types").DocumentData[] | null {
+  static getUnloadBackup(): DocumentData[] | null {
     try {
       const raw = localStorage.getItem(UNLOAD_BACKUP_KEY);
       if (!raw) return null;
