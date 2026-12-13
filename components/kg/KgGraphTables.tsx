@@ -146,7 +146,7 @@ export function KgGraphTables({ kg }: { kg: KgLibraryState }) {
               {!filteredNodes.length && (
                 <div className="p-8 text-center opacity-60 space-y-2 max-w-xl mx-auto">
                   {dataSource === 'neo4j' && !neo4jGraph && !neo4jVault ? (
-                    <p>No Neo4j snapshot yet — click <strong>Refresh from Neo4j</strong> (bridge must be running).</p>
+                    <p>No vault graph yet — click <strong>Load vault graph</strong>.</p>
                   ) : dataSource === 'neo4j' &&
                     neo4jGraph &&
                     (neo4jGraph.nodes?.length ?? 0) === 0 &&
@@ -154,7 +154,7 @@ export function KgGraphTables({ kg }: { kg: KgLibraryState }) {
                     Object.values(neo4jVault).some((a) => Array.isArray(a) && a.length > 0) ? (
                     <>
                       <p>
-                        <strong>Graph nodes</strong> are empty — Neo4j only has <strong>Nexus vault</strong> data (documents, signals, etc.), not forensic-canvas <code className="text-xs bg-slate-500/20 px-1 rounded">GraphNode</code> rows.
+                        <strong>Graph nodes</strong> are empty. This vault has documents or notes, and no extracted entities yet.
                       </p>
                       <p className="text-sm">
                         Open the <strong>Vault docs</strong>, <strong>Signals</strong>, or <strong>Embedding RAG</strong> tab above to browse mirrored data.
@@ -239,7 +239,7 @@ export function KgGraphTables({ kg }: { kg: KgLibraryState }) {
               {!filteredRels.length && (
                 <div className="p-8 text-center opacity-60">
                   {dataSource === 'neo4j' && !neo4jGraph
-                    ? 'No Neo4j snapshot yet — use Refresh from Neo4j.'
+                    ? 'No relationships yet — click Load vault graph.'
                     : 'No relationships match the search (or no data loaded).'}
                 </div>
               )}

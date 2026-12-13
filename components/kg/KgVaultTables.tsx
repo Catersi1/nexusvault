@@ -109,7 +109,7 @@ export function KgVaultTables({ kg }: { kg: KgLibraryState }) {
               {!filteredVaultDocs.length && (
                 <div className="p-8 text-center opacity-60">
                   {(neo4jVault?.documents?.length ?? 0) === 0
-                    ? 'No vault documents in Neo4j yet — run Push vault + RAG to Neo4j in Settings, then refresh.'
+                    ? 'No documents in this vault yet.'
                     : 'No rows match the search.'}
                 </div>
               )}
@@ -153,7 +153,7 @@ export function KgVaultTables({ kg }: { kg: KgLibraryState }) {
               {!filteredVaultRag.length && (
                 <div className="p-8 text-center opacity-60">
                   {(neo4jVault?.ragEntries?.length ?? 0) === 0
-                    ? 'No curated RAG rows yet — add entries in Case Logic, push vault, then refresh.'
+                    ? 'No curated notes yet — add them in Case Logic, then load the vault graph again.'
                     : 'No rows match the search.'}
                 </div>
               )}
@@ -195,7 +195,7 @@ export function KgVaultTables({ kg }: { kg: KgLibraryState }) {
               {!filteredVaultVec.length && (
                 <div className="p-8 text-center opacity-60">
                   {(neo4jVault?.vectorChunks?.length ?? 0) === 0
-                    ? 'No embedding RAG chunks yet — run Re-embed vault in Settings (RAG), push vault, then refresh.'
+                    ? 'No embedding chunks are stored in this view yet.'
                     : 'No rows match the search.'}
                 </div>
               )}
@@ -241,7 +241,7 @@ export function KgVaultTables({ kg }: { kg: KgLibraryState }) {
               {!filteredVaultWikis.length && (
                 <div className="p-8 text-center opacity-60">
                   {(neo4jVault?.wikis?.length ?? 0) === 0
-                    ? 'No wikis in Neo4j yet — push vault, then refresh.'
+                    ? 'No wikis in this vault yet.'
                     : 'No rows match the search.'}
                 </div>
               )}
@@ -283,7 +283,7 @@ export function KgVaultTables({ kg }: { kg: KgLibraryState }) {
               {!filteredVaultCase.length && (
                 <div className="p-8 text-center opacity-60">
                   {(neo4jVault?.caseNotes?.length ?? 0) === 0
-                    ? 'No case notes yet — push vault, then refresh.'
+                    ? 'No case notes yet. Add a hypothesis or case file, then load the vault graph again.'
                     : 'No rows match the search.'}
                 </div>
               )}
@@ -325,7 +325,7 @@ export function KgVaultTables({ kg }: { kg: KgLibraryState }) {
               {!filteredVaultSignals.length && (
                 <div className="p-8 text-center opacity-60">
                   {(neo4jVault?.manualSignals?.length ?? 0) === 0
-                    ? 'No signals in Neo4j yet — push vault, then refresh.'
+                    ? 'No signals in this vault yet.'
                     : 'No rows match the search.'}
                 </div>
               )}
@@ -367,7 +367,7 @@ export function KgVaultTables({ kg }: { kg: KgLibraryState }) {
               {!filteredVaultBits.length && (
                 <div className="p-8 text-center opacity-60">
                   {(neo4jVault?.informationBits?.length ?? 0) === 0
-                    ? 'No intel bits in Neo4j yet — push vault, then refresh.'
+                    ? 'No intel bits in this vault yet.'
                     : 'No rows match the search.'}
                 </div>
               )}
