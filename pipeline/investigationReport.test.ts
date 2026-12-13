@@ -7,6 +7,7 @@ const logic: CaseLogic = {
   aiHypothesis: '',
   facts: ['Minutes exist.'],
   actors: ['Elena Vargas'],
+  notes: 'Check the signature page.',
 };
 
 function doc(): DocumentData {
@@ -37,6 +38,7 @@ describe('buildInvestigationReport', () => {
   it('includes the hypothesis, the entity, and the timeline without page images', () => {
     const report = buildInvestigationReport([doc()], logic);
     expect(report).toContain('The letter names the chair.');
+    expect(report).toContain('Check the signature page.');
     expect(report).toContain('Elena Vargas (Person)');
     expect(report).toContain('2024-03-12: Minutes signed');
     expect(report).toContain('Harbor');

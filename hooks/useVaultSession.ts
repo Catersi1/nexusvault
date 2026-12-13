@@ -84,7 +84,8 @@ export function useVaultSession() {
     hypothesis: 'Initial forensic sweep active.',
     aiHypothesis: '',
     facts: [],
-    actors: []
+    actors: [],
+    notes: '',
   });
 
   const [bounties, setBounties] = useState<BountyQuestion[]>([]);
