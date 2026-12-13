@@ -26,6 +26,7 @@ import {
 } from '../utils/llmCacheUtils';
 import { recoverStaleProcessingDoc } from '../pipeline/normalizeDocument';
 import { migrateLlmProviderDefault } from '../services/ollamaService';
+import { planDocumentSync, signatureMap } from '../services/documentSync';
 import type { KgLibraryCanvasPayload } from '../components/KgLibraryView';
 
 /**
@@ -108,6 +109,7 @@ export function useVaultSession() {
   const fileCacheRef = useRef<Map<string, File>>(new Map());
   const processingQueueRef = useRef<string[]>([]);
   const isSyncingRef = useRef(false);
+  const persistedDocKeysRef = useRef<Map<string, string>>(new Map());
   const unloadBackupRef = useRef({ documents, caseLogic, canvasNodes, canvasLinks, bounties, wikis, ragChunks, graphSerialized });
   documentsRef.current = documents;
   graphSerializedRef.current = graphSerialized;
@@ -393,6 +395,7 @@ export function useVaultSession() {
       migrateLlmProviderDefault(hasExistingVault);
 
       // Mark as hydrated only AFTER all state updates have potentially fired
+      persistedDocKeysRef.current = signatureMap(docsToUse);
       isHydratedRef.current = true;
       setIsSystemReady(true);
       setBootError(null);
@@ -497,7 +500,12 @@ export function useVaultSession() {
             autoNeo4jSync,
           }),
           graphSerialized ? VaultService.saveProjectState("graph", graphSerialized) : Promise.resolve(),
-          documents.length > 0 ? VaultService.saveDocumentsBatch(documents) : Promise.resolve()
+          (async () => {
+            const plan = planDocumentSync(persistedDocKeysRef.current, documents);
+            if (plan.upserts.length === 0 && plan.deleteIds.length === 0) return;
+            await VaultService.saveDocumentChanges(plan.upserts, plan.deleteIds, documents.length);
+            persistedDocKeysRef.current = signatureMap(documents);
+          })(),
         ]);
         localStorage.setItem('nexus_dark_mode', isDarkMode.toString());
         if (selectedDoc) localStorage.setItem('nexus_selected_id', selectedDoc.id);
