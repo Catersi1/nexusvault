@@ -10,6 +10,7 @@ import { generateAiHypothesisGrok } from '../services/GrokService';
 import { generateAiHypothesisKimi } from '../services/KimiService';
 import { generateAiHypothesisClaude } from '../services/ClaudeService';
 import { retrieve } from '../services/RagService';
+import VaultAskPanel from './VaultAskPanel';
 
 interface Props {
   logic: CaseLogic;
@@ -179,6 +180,8 @@ const CaseLogicView: React.FC<Props> = ({ logic, setLogic, documents, canvasNode
              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Vault Security: Active</span>
           </div>
         </header>
+
+        <VaultAskPanel documents={documents} isDarkMode={isDarkMode} />
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
            <div className={`border rounded-[3rem] p-10 flex flex-col ${isDarkMode ? 'bg-slate-900 border-slate-800 shadow-2xl' : 'bg-white border-slate-200 shadow-sm'}`}>

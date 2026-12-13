@@ -1,0 +1,56 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { DocumentData } from '../types';
+import { askVaultWithChat, citationsInAnswer, selectVaultExcerpts } from './vaultAsk';
+
+function doc(id: string, title: string, text: string): DocumentData {
+  return {
+    id,
+    title,
+    date: '2024-03-12',
+    size: '0.02 MB',
+    type: 'application/pdf',
+    status: 'complete',
+    hasAiAnalysis: false,
+    aiContext: '',
+    manualContext: '',
+    textContent: text,
+    manualSummary: '',
+    pagePreviews: [],
+    entities: [],
+    locations: [],
+    timeline: [],
+    hotWords: [],
+    manualSignals: [],
+    infoFound: [],
+    manualFacts: [],
+  };
+}
+
+const docs = [
+  doc('letter-1', 'Harbor letter', 'Elena Vargas signed the Harbor Foundation minutes.'),
+  doc('other-2', 'Grocery list', 'Buy paper and ink.'),
+];
+
+describe('vault ask', () => {
+  it('puts the matching document first and cites only a real source id', async () => {
+    const excerpts = selectVaultExcerpts(docs, 'Who signed for Harbor?');
+    expect(excerpts[0].docId).toBe('letter-1');
+    expect(citationsInAnswer('Vargas signed [letter-1]. Also [made-up].', excerpts).map((item) => item.docId)).toEqual(['letter-1']);
+
+    const chat = vi.fn(async (prompt: string) => {
+      expect(prompt).toContain('SOURCE letter-1');
+      expect(prompt).toContain('Who signed for Harbor?');
+      return 'Elena Vargas signed the minutes [letter-1].';
+    });
+    const result = await askVaultWithChat('Who signed for Harbor?', docs, chat);
+    expect(result.citations.map((item) => item.title)).toEqual(['Harbor letter']);
+    expect(chat).toHaveBeenCalledOnce();
+  });
+
+  it('does not call the model when the vault has no text', async () => {
+    const chat = vi.fn(async () => 'unused');
+    const result = await askVaultWithChat('Anything?', [doc('empty', 'Blank', '')], chat);
+    expect(result.answer).toMatch(/does not contain/);
+    expect(chat).not.toHaveBeenCalled();
+  });
+});
