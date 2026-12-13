@@ -47,6 +47,16 @@ describe('vault ask', () => {
     expect(chat).toHaveBeenCalledOnce();
   });
 
+  it('includes local graph lines in the prompt', async () => {
+    const chat = vi.fn(async (prompt: string) => {
+      expect(prompt).toContain('Local graph:');
+      expect(prompt).toContain('Harbor Foundation (mentioned with)');
+      return 'Elena Vargas is linked [letter-1].';
+    });
+    await askVaultWithChat('Who is Elena?', docs, chat, ['Elena Vargas: Harbor Foundation (mentioned with)']);
+    expect(chat).toHaveBeenCalledOnce();
+  });
+
   it('does not call the model when the vault has no text', async () => {
     const chat = vi.fn(async () => 'unused');
     const result = await askVaultWithChat('Anything?', [doc('empty', 'Blank', '')], chat);

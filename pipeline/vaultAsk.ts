@@ -30,17 +30,18 @@ export function selectVaultExcerpts(docs: DocumentData[], question: string): Vau
     }));
 }
 
-export function buildVaultAskPrompt(question: string, excerpts: VaultExcerpt[]): string {
+export function buildVaultAskPrompt(question: string, excerpts: VaultExcerpt[], graphLines: string[] = []): string {
   const sources = excerpts
     .map((excerpt) => `SOURCE ${excerpt.docId}\nTitle: ${excerpt.title}\n${excerpt.excerpt}`)
     .join('\n\n');
   return [
-    'Answer using only the sources below. Cite each claim with the source id in square brackets, for example [doc-id].',
+    'Answer using only the sources and local graph links below. Cite each claim with the source id in square brackets, for example [doc-id].',
     'If the sources do not contain the answer, say the vault does not contain it.',
     '',
     `Question: ${question.trim()}`,
     '',
     sources,
+    ...(graphLines.length > 0 ? ['', 'Local graph:', ...graphLines] : []),
   ].join('\n');
 }
 
@@ -63,10 +64,11 @@ export function citationsInAnswer(answer: string, excerpts: VaultExcerpt[]): Vau
 export async function askVaultWithChat(
   question: string,
   docs: DocumentData[],
-  chat: (prompt: string) => Promise<string>
+  chat: (prompt: string) => Promise<string>,
+  graphLines: string[] = []
 ): Promise<{ answer: string; citations: VaultExcerpt[]; prompt: string }> {
   const excerpts = selectVaultExcerpts(docs, question);
-  const prompt = buildVaultAskPrompt(question, excerpts);
+  const prompt = buildVaultAskPrompt(question, excerpts, graphLines);
   const answer = excerpts.length === 0 ? 'The vault does not contain extracted text yet.' : await chat(prompt);
   return { answer, citations: citationsInAnswer(answer, excerpts), prompt };
 }

@@ -1,16 +1,19 @@
 import React, { useState } from 'react';
 import { MessageSquare } from 'lucide-react';
 import type { DocumentData } from '../types';
+import type { SerializedGraphState } from '../services/GraphService';
 import { askVaultWithChat } from '../pipeline/vaultAsk';
+import { graphLinesForQuestion } from '../services/graphStore/graphQuestionContext';
 import { getLLMProvider, getOllamaModel, ollamaChat } from '../services/ollamaService';
 
 interface Props {
   documents: DocumentData[];
+  graphSerialized?: SerializedGraphState | null;
   isDarkMode: boolean;
 }
 
 /** Question box that calls the local Ollama model only after the user submits. */
-const VaultAskPanel: React.FC<Props> = ({ documents, isDarkMode }) => {
+const VaultAskPanel: React.FC<Props> = ({ documents, graphSerialized = null, isDarkMode }) => {
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState('');
   const [citations, setCitations] = useState<Array<{ docId: string; title: string }>>([]);
@@ -30,7 +33,8 @@ const VaultAskPanel: React.FC<Props> = ({ documents, isDarkMode }) => {
     }
     setBusy(true);
     try {
-      const result = await askVaultWithChat(trimmed, documents, (prompt) => ollamaChat(getOllamaModel(), prompt));
+      const graphLines = graphLinesForQuestion(graphSerialized, trimmed);
+      const result = await askVaultWithChat(trimmed, documents, (prompt) => ollamaChat(getOllamaModel(), prompt), graphLines);
       setAnswer(result.answer);
       setCitations(result.citations);
     } catch (err) {
@@ -47,7 +51,7 @@ const VaultAskPanel: React.FC<Props> = ({ documents, isDarkMode }) => {
         <h3 id="vault-ask-heading" className="text-sm font-black uppercase tracking-widest">Ask the vault</h3>
       </div>
       <p className="text-xs text-slate-500 mb-4">
-        Ollama answers from text already in the vault and cites the source document. Nothing is sent unless you ask.
+        Ollama answers from text and links already in the vault, and cites the source document. Nothing is sent unless you ask.
       </p>
       <label htmlFor="vault-ask-question" className="sr-only">Question for the vault</label>
       <textarea

@@ -320,7 +320,7 @@ const AppShell: React.FC<Props> = ({ session, pipeline }) => {
             />
           )}
           {activeTab === ProjectTab.WEB_RESEARCH && <WebResearchView isDarkMode={isDarkMode} />}
-          {activeTab === ProjectTab.CASE_LOGIC && <CaseLogicView logic={caseLogic} setLogic={setCaseLogic} documents={documents} canvasNodes={canvasNodes} canvasLinks={canvasLinks} ragChunks={ragChunks} setRagChunks={setRagChunks} isDarkMode={isDarkMode} ragEnabled={ragEnabled} maxRagChunks={maxRagChunks} minimizeApiCalls={minimizeApiCalls} />}
+          {activeTab === ProjectTab.CASE_LOGIC && <CaseLogicView logic={caseLogic} setLogic={setCaseLogic} documents={documents} graphSerialized={graphSerialized} canvasNodes={canvasNodes} canvasLinks={canvasLinks} ragChunks={ragChunks} setRagChunks={setRagChunks} isDarkMode={isDarkMode} ragEnabled={ragEnabled} maxRagChunks={maxRagChunks} minimizeApiCalls={minimizeApiCalls} />}
           {activeTab === ProjectTab.PUBLIC_MARKET && <PublicMarketplace bounties={bounties} setBounties={setBounties} isDarkMode={isDarkMode} documents={documents} />}
           {activeTab === ProjectTab.WIKIS && <IntelligenceWiki wikis={wikis} setWikis={setWikis} documents={documents} isDarkMode={isDarkMode} ragEnabled={ragEnabled} maxRagChunks={maxRagChunks} minimizeApiCalls={minimizeApiCalls} />}
           {activeTab === ProjectTab.ANALYTICS && <AnalyticsView documents={documents} wikis={wikis} isDarkMode={isDarkMode} onUpdateDoc={handleUpdateDoc} />}
