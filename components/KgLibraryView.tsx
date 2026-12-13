@@ -8,6 +8,7 @@ import { useKgLibrary } from '../hooks/useKgLibrary';
 import { KgGraphTables } from './kg/KgGraphTables';
 import { GraphPathFinder } from './kg/GraphPathFinder';
 import { EntityAliasForm } from './kg/EntityAliasForm';
+import { EntityFocus } from './kg/EntityFocus';
 import { KgVaultTables } from './kg/KgVaultTables';
 export type { KgLibraryCanvasPayload } from './kg/kgLibraryModel';
 
@@ -222,6 +223,7 @@ export default function KgLibraryView(props: {
                 isDarkMode={isDarkMode}
               />
             </div>
+            <EntityFocus serialized={props.graphSerialized ?? null} isDarkMode={isDarkMode} />
           </div>
         </div>
       )}

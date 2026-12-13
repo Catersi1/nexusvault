@@ -7,6 +7,7 @@ export type LocalGraphNode = {
   label: string;
   type: string;
   evidenceDocIds: string[];
+  aliases: string[];
 };
 
 export type LocalGraphEdge = {
@@ -38,6 +39,7 @@ export function createLocalGraphStore(serialized: SerializedGraphState | null = 
       label: attrs.label || id,
       type: attrs.type || 'Other',
       evidenceDocIds: [...(attrs.evidenceDocIds || [])],
+      aliases: [...(attrs.aliases || [])],
     }));
   }
 

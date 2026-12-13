@@ -1,0 +1,68 @@
+import React, { useMemo, useState } from 'react';
+import type { SerializedGraphState } from '../../services/GraphService';
+import { createLocalGraphStore } from '../../services/graphStore/localGraphStore';
+import { filterGraphNodes } from '../../services/graphStore/filterGraphNodes';
+
+const TYPES = ['All', 'Person', 'Org', 'Gov', 'Other', 'Wiki'];
+
+/** Filter the local graph and list the links around one entity. */
+export function EntityFocus({
+  serialized,
+  isDarkMode,
+}: {
+  serialized: SerializedGraphState | null;
+  isDarkMode: boolean;
+}) {
+  const [query, setQuery] = useState('');
+  const [type, setType] = useState('All');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const store = useMemo(() => createLocalGraphStore(serialized), [serialized]);
+  const matches = filterGraphNodes(store.snapshot().nodes, query, type).slice(0, 12);
+  const selected = matches.find((node) => node.id === selectedId) || store.snapshot().nodes.find((node) => node.id === selectedId);
+  const neighbors = selected ? store.neighbors(selected.id) : [];
+  const byId = new Map(store.snapshot().nodes.map((node) => [node.id, node.label]));
+  const field = `p-2 rounded-lg text-xs border ${isDarkMode ? 'bg-slate-950 border-slate-700' : 'bg-white border-slate-200'}`;
+
+  return (
+    <div className="mt-3 space-y-2">
+      <div className="flex flex-wrap gap-2">
+        <label className="text-[10px] font-bold uppercase text-slate-500">
+          Focus
+          <input value={query} onChange={(event) => setQuery(event.target.value)} className={`mt-1 block ${field}`} />
+        </label>
+        <label className="text-[10px] font-bold uppercase text-slate-500">
+          Type
+          <select value={type} onChange={(event) => setType(event.target.value)} className={`mt-1 block ${field}`}>
+            {TYPES.map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
+        </label>
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {matches.map((node) => (
+          <button
+            key={node.id}
+            type="button"
+            aria-pressed={selectedId === node.id}
+            onClick={() => setSelectedId(node.id)}
+            className={`px-2 py-1 rounded-lg text-[10px] font-bold ${selectedId === node.id ? 'bg-indigo-600 text-white' : 'bg-slate-700/40 text-slate-200'}`}
+          >
+            {node.label}
+          </button>
+        ))}
+      </div>
+      {selected && (
+        <ul className="text-xs space-y-1">
+          {neighbors.length === 0 && <li>No links from {selected.label}.</li>}
+          {neighbors.map((edge) => {
+            const otherId = edge.source === selected.id ? edge.target : edge.source;
+            return (
+              <li key={`${edge.source}-${edge.target}-${edge.type}`}>
+                {byId.get(otherId) || otherId} — {edge.type}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
