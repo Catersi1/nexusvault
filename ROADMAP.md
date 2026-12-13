@@ -16,10 +16,11 @@ Local-first investigator. Cloud providers stay off unless the user turns one on.
 - Library search matches extracted text and entity names, still offline. Vault numbers such as `#42` still open that row.
 - Case Logic can ask Ollama a question over vault text. The answer cites source documents. Other providers are not called.
 - Case Logic can download a markdown investigation report. The file is built on this machine and does not include PDF bytes.
+- Skip link, labeled library search, section navigation, and a focusable main landmark.
 
 ## Next
 
-- Accessibility on the library search and the main landmark.
+- Lock local graph extraction with a test: people and organizations from a processed document become graph nodes, with the source document id on the node.
 
 ## Owner
 

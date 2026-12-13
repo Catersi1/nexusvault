@@ -564,9 +564,11 @@ const LibraryView: React.FC<Props> = ({
         </div>
 
         <div className="flex-1 min-w-[200px] relative">
+           <label htmlFor="library-search" className="sr-only">Search the vault</label>
            <input 
+             id="library-search"
              value={search} onChange={e => setSearch(e.target.value)}
-             className={`w-full p-2.5 pl-10 rounded-xl text-[11px] outline-none font-bold border transition-all ${isDarkMode ? 'bg-slate-900 border-slate-800 focus:border-indigo-500' : 'bg-white border-slate-200 focus:border-indigo-500 shadow-inner'}`}
+             className={`w-full p-2.5 pl-10 rounded-xl text-[11px] outline-none font-bold border transition-all focus-visible:ring-2 focus-visible:ring-indigo-400 ${isDarkMode ? 'bg-slate-900 border-slate-800 focus:border-indigo-500' : 'bg-white border-slate-200 focus:border-indigo-500 shadow-inner'}`}
              placeholder="Search title, text, entities — or #42"
            />
            <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />

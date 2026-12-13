@@ -120,9 +120,15 @@ const AppShell: React.FC<Props> = ({ session, pipeline }) => {
 
   return (
     <div className={`flex flex-row min-h-screen w-full overflow-hidden min-w-[960px] ${isDarkMode ? 'bg-slate-950 text-white' : 'bg-white text-slate-900'}`}>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-[10000] focus:px-4 focus:py-2 focus:bg-indigo-600 focus:text-white focus:rounded-lg"
+      >
+        Skip to content
+      </a>
 
       {uploading && (
-        <div className="fixed inset-0 z-[9999] bg-slate-950/80 backdrop-blur-xl flex items-center justify-center p-6">
+        <div role="status" aria-live="polite" className="fixed inset-0 z-[9999] bg-slate-950/80 backdrop-blur-xl flex items-center justify-center p-6">
            <div className="flex flex-col items-center gap-6 w-full max-w-md">
               <Loader2 size={48} className="animate-spin text-indigo-500 flex-shrink-0" />
               <p className="text-sm font-black uppercase text-white tracking-widest text-center">{statusMessage}</p>
@@ -140,7 +146,7 @@ const AppShell: React.FC<Props> = ({ session, pipeline }) => {
       )}
 
       {statusMessage && !uploading && (
-        <div className={`fixed top-4 left-1/2 -translate-x-1/2 z-[9998] px-6 py-3 rounded-xl text-white text-sm font-black uppercase tracking-widest shadow-xl border ${statusMessage.toLowerCase().includes('failed') ? 'bg-rose-600 border-rose-400/30' : 'bg-emerald-600 border-emerald-400/30'}`}>
+        <div role="status" className={`fixed top-4 left-1/2 -translate-x-1/2 z-[9998] px-6 py-3 rounded-xl text-white text-sm font-black uppercase tracking-widest shadow-xl border ${statusMessage.toLowerCase().includes('failed') ? 'bg-rose-600 border-rose-400/30' : 'bg-emerald-600 border-emerald-400/30'}`}>
           {statusMessage}
         </div>
       )}
@@ -185,7 +191,7 @@ const AppShell: React.FC<Props> = ({ session, pipeline }) => {
         onChange={handleOcrReupload}
       />
 
-      <nav className={`flex-shrink-0 w-64 h-screen flex flex-col border-r py-6 transition-colors z-[100] ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+      <nav aria-label="Sections" className={`flex-shrink-0 w-64 h-screen flex flex-col border-r py-6 transition-colors z-[100] ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
         <div className="flex flex-col items-start gap-3 mb-8 px-5">
            <div className="flex items-center gap-3">
               <div className="p-2.5 bg-indigo-600 rounded-xl shadow-lg text-white"><Brain size={22} /></div>
@@ -201,8 +207,10 @@ const AppShell: React.FC<Props> = ({ session, pipeline }) => {
            {Object.values(ProjectTab).map((tab) => (
              <button
                key={tab}
+               type="button"
+               aria-current={activeTab === tab ? 'page' : undefined}
                onClick={() => setActiveTab(tab)}
-               className={`flex items-center gap-3 px-4 py-2.5 rounded-xl text-left transition-all ${
+               className={`flex items-center gap-3 px-4 py-2.5 rounded-xl text-left transition-all focus-visible:ring-2 focus-visible:ring-indigo-400 ${
                  activeTab === tab
                    ? 'bg-indigo-600 text-white shadow-md'
                    : isDarkMode
@@ -217,14 +225,14 @@ const AppShell: React.FC<Props> = ({ session, pipeline }) => {
         </div>
 
         <div className="mt-auto px-4 pt-4 border-t dark:border-slate-800">
-           <button onClick={() => setIsDarkMode(!isDarkMode)} className={`w-full flex items-center justify-center gap-2 p-3 rounded-xl border transition-all ${isDarkMode ? 'bg-slate-800 border-slate-700 text-amber-400 hover:bg-slate-700' : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50 shadow-sm'}`}>
+           <button type="button" onClick={() => setIsDarkMode(!isDarkMode)} className={`w-full flex items-center justify-center gap-2 p-3 rounded-xl border transition-all focus-visible:ring-2 focus-visible:ring-indigo-400 ${isDarkMode ? 'bg-slate-800 border-slate-700 text-amber-400 hover:bg-slate-700' : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50 shadow-sm'}`}>
              {isDarkMode ? <Sun size={18} /> : <Moon size={18} />}
              <span className="text-xs font-semibold">{isDarkMode ? 'Light mode' : 'Dark mode'}</span>
            </button>
         </div>
       </nav>
 
-      <main className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
+      <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden outline-none">
         <header className="h-14 border-b flex items-center justify-between px-6 flex-shrink-0 dark:border-slate-800 z-50">
            <div className="flex items-center gap-4 min-w-0">
               <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">{activeTab.replace(/_/g, ' ')}</span>
@@ -239,7 +247,7 @@ const AppShell: React.FC<Props> = ({ session, pipeline }) => {
               <div className="flex items-center gap-2 px-3 py-1.5 bg-emerald-500/10 text-emerald-500 rounded-lg text-xs font-semibold uppercase border border-emerald-500/20">
                 <RefreshCw size={12} className={isSaving ? "animate-spin" : ""} /> {isHydratedRef.current ? 'Registry OK' : 'Hydrating...'}
               </div>
-              <button onClick={() => setIsDarkMode(!isDarkMode)} className="p-2 rounded-lg border dark:border-slate-800 hover:bg-slate-800">
+              <button type="button" aria-label={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'} onClick={() => setIsDarkMode(!isDarkMode)} className="p-2 rounded-lg border dark:border-slate-800 hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-indigo-400">
                 {isDarkMode ? <Sun size={18} className="text-amber-400" /> : <Moon size={18} className="text-slate-400" />}
               </button>
            </div>
