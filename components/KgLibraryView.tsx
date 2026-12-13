@@ -6,6 +6,7 @@ import React from 'react';
 import { FileJson, Trash2, RefreshCw, Database, LayoutGrid } from 'lucide-react';
 import { useKgLibrary } from '../hooks/useKgLibrary';
 import { KgGraphTables } from './kg/KgGraphTables';
+import { GraphPathFinder } from './kg/GraphPathFinder';
 import { KgVaultTables } from './kg/KgVaultTables';
 export type { KgLibraryCanvasPayload } from './kg/kgLibraryModel';
 
@@ -210,6 +211,9 @@ export default function KgLibraryView(props: {
                 Loaded from this vault.
               </span>
             )}
+          <div className="mt-3">
+            <GraphPathFinder serialized={props.graphSerialized ?? null} isDarkMode={isDarkMode} />
+          </div>
         </div>
       )}
 

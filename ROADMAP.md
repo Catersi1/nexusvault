@@ -23,6 +23,7 @@ Local-first investigator. Cloud providers stay off unless the user turns one on.
 - Case Logic has a case-file note. It is saved with the vault, included in the local report, and available to local retrieval.
 - The timeline can be filtered by date, place, note, or source document without leaving the machine.
 - The graph store is local. Boot builds a graph from vault entities when none is saved. Graph library → Vault reads that store. Neo4j is not required to build, run, or test.
+- Graph library can find a short path between two names in that local graph.
 
 ## Next
 
