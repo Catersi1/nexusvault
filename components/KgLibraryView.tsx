@@ -1,6 +1,8 @@
 /**
  * Graph library: spreadsheet-style nodes & relationships.
- * Sources: (1) JSON from kg_extractor, (2) live Neo4j via local bridge (npm run neo4j-bridge).
+ * The in-browser JSON file is the source of truth for this view.
+ * kg_extractor is an optional Python side tool that can write that JSON.
+ * Neo4j is shown only when Settings → Advanced is on.
  */
 
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
@@ -12,6 +14,7 @@ import {
   type Neo4jExportRel,
   type Neo4jVaultExportSnapshot,
 } from '../services/neo4jBridgeService';
+import { isAdvancedGraphEnabled } from '../services/advancedGraph';
 
 const STORAGE_KEY_FILE = 'nexus_kg_graph';
 const STORAGE_KEY_NEO4J = 'nexus_kg_neo4j_snapshot';
@@ -148,21 +151,7 @@ function pickNeo4jTableWithData(
 }
 
 export default function KgLibraryView({ isDarkMode, onImportToCanvas, onOpenSettings }: Props) {
-  const [dataSource, setDataSource] = useState<'file' | 'neo4j'>(() => {
-    const n = loadNeo4jFromStorage();
-    const hasNeo =
-      (n.graph?.nodes?.length || 0) > 0 ||
-      (n.graph?.relationships?.length || 0) > 0 ||
-      (n.vault &&
-        Object.values(n.vault).some((arr) => Array.isArray(arr) && (arr as unknown[]).length > 0));
-    if (hasNeo) return 'neo4j';
-    try {
-      if (localStorage.getItem(STORAGE_KEY_FILE)) return 'file';
-    } catch {
-      /* ignore */
-    }
-    return 'file';
-  });
+  const [dataSource, setDataSource] = useState<'file' | 'neo4j'>('file');
 
   const [fileGraph, setFileGraph] = useState<KgGraph | null>(() => {
     try {
@@ -554,6 +543,7 @@ export default function KgLibraryView({ isDarkMode, onImportToCanvas, onOpenSett
           >
             JSON file
           </button>
+          {isAdvancedGraphEnabled() && (
           <button
             type="button"
             onClick={() => setDataSource('neo4j')}
@@ -568,6 +558,7 @@ export default function KgLibraryView({ isDarkMode, onImportToCanvas, onOpenSett
             <Database size={14} />
             Neo4j
           </button>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {dataSource === 'file' && (

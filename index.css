@@ -1,1 +1,24 @@
-/* App overrides – Tailwind is loaded via CDN in index.html */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Local font stacks so the core loop does not wait on Google Fonts. */
+body {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  background-color: #f8fafc;
+  overscroll-behavior-y: none;
+}
+.font-mono {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+#root { min-height: 100vh; }
+.scrollbar-hide::-webkit-scrollbar { width: 6px; height: 6px; }
+.scrollbar-hide::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+.scrollbar-hide::-webkit-scrollbar-track { background: transparent; }

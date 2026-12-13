@@ -1,7 +1,8 @@
+/** Quarantined: not mounted. Kept so it can be wired back without digging through history. */
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Mic, MicOff, ShieldCheck, Activity, Terminal, Info } from 'lucide-react';
-import { DocumentData } from '../types';
+import { DocumentData } from '../../types';
 import { GoogleGenAI, LiveServerMessage, Modality } from '@google/genai';
 
 interface Props {

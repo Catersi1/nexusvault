@@ -1,11 +1,12 @@
+/** Quarantined: not mounted. Kept so it can be wired back without digging through history. */
 
 import React, { useState } from 'react';
 import { 
   Sparkles, ImageIcon, Video, RefreshCw, Download, 
   ExternalLink, Play, Clock, ShieldAlert
 } from 'lucide-react';
-import { DocumentData } from '../types';
-import { GeminiService } from '../services/geminiService';
+import { DocumentData } from '../../types';
+import { GeminiService } from '../../services/geminiService';
 
 interface Props {
   doc: DocumentData | null;

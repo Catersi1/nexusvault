@@ -86,6 +86,8 @@ const CaseLogicView: React.FC<Props> = ({ logic, setLogic, documents, canvasNode
         aiResult = await generateAiHypothesisKimi(summaries, ragContext);
       } else if (provider === 'claude') {
         aiResult = await generateAiHypothesisClaude(summaries, ragContext);
+      } else if (provider === 'webllm') {
+        aiResult = await generateAiHypothesisOllama(getOllamaModel(), summaries, ragContext);
       } else if (provider === 'gemini' && minimizeApiCalls) {
         try {
           if (await ollamaAvailable()) {

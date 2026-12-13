@@ -9,13 +9,57 @@ export const LLM_PROVIDER_KEY = 'nexus_llm_provider';
 export const OLLAMA_MODEL_KEY = 'nexus_ollama_model';
 
 // Cloud + local providers. Stored in localStorage under LLM_PROVIDER_KEY.
-// NOTE: New cloud providers (grok, kimi, claude) are configured in Settings.
-export type LLMProvider = 'gemini' | 'ollama' | 'lmstudio' | 'grok' | 'kimi' | 'claude';
+// New installs default to Ollama. WebLLM is only offered when the feature flag is on.
+export type LLMProvider = 'gemini' | 'ollama' | 'lmstudio' | 'grok' | 'kimi' | 'claude' | 'webllm';
 export type OllamaModel = { name: string; modified?: string };
 
+const KNOWN_PROVIDERS: LLMProvider[] = ['gemini', 'ollama', 'lmstudio', 'grok', 'kimi', 'claude', 'webllm'];
+
+export function isKnownLlmProvider(value: string | null | undefined): value is LLMProvider {
+  return !!value && (KNOWN_PROVIDERS as string[]).includes(value);
+}
+
 export function getLLMProvider(): LLMProvider {
-  if (typeof localStorage === 'undefined') return 'gemini';
-  return (localStorage.getItem(LLM_PROVIDER_KEY) as LLMProvider) || 'gemini';
+  if (typeof localStorage === 'undefined') return 'ollama';
+  const saved = localStorage.getItem(LLM_PROVIDER_KEY);
+  if (isKnownLlmProvider(saved)) return saved;
+  return 'ollama';
+}
+
+/**
+ * Existing vaults with no saved provider were implicitly Gemini.
+ * Persist that choice so a default change does not flip them.
+ * Empty vaults (new installs) are written as Ollama.
+ */
+export function migrateLlmProviderDefault(hasExistingVault: boolean): void {
+  if (typeof localStorage === 'undefined') return;
+  const saved = localStorage.getItem(LLM_PROVIDER_KEY);
+  if (isKnownLlmProvider(saved)) return;
+  try {
+    localStorage.setItem(LLM_PROVIDER_KEY, hasExistingVault ? 'gemini' : 'ollama');
+  } catch {
+    /* ignore */
+  }
+}
+
+export const WEBLLM_FLAG_KEY = 'nexus_enable_webllm';
+
+/** In-browser WebLLM stays off unless the env flag or this browser flag is set. */
+export function isWebLlmEnabled(): boolean {
+  try {
+    if (import.meta.env?.VITE_ENABLE_WEBLLM === 'true') return true;
+    return localStorage.getItem(WEBLLM_FLAG_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function setWebLlmEnabled(on: boolean): void {
+  try {
+    localStorage.setItem(WEBLLM_FLAG_KEY, on ? 'true' : 'false');
+  } catch {
+    /* ignore */
+  }
 }
 
 export function getOllamaModel(): string {
@@ -155,8 +199,12 @@ ${excerpt}
 JSON:`;
   const raw = await ollamaChat(model, prompt);
   try {
-    const cleaned = raw.replace(/^[\s\S]*?\{/, '{').replace(/\}[\s\S]*$/, '}');
-    const parsed = JSON.parse(cleaned);
+    const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/);
+    const source = fenced ? fenced[1] : raw;
+    const start = source.indexOf('{');
+    const end = source.lastIndexOf('}');
+    if (start < 0 || end <= start) throw new Error('no json object');
+    const parsed = JSON.parse(source.slice(start, end + 1));
     return {
       suggested_title: parsed.suggested_title ?? filename,
       doc_type: parsed.doc_type ?? 'Forensic Unit',

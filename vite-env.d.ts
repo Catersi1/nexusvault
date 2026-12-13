@@ -9,6 +9,8 @@ interface ImportMetaEnv {
   readonly VITE_TRANSFORMERS_MODEL_FILE_NAME?: string;
   /** Absolute path to local Xenova model files; dev/preview serves it at `/models/`. Default: ~/Downloads/xenova */
   readonly VITE_XENOVA_FILES_DIR?: string;
+  /** `true` shows in-browser WebLLM as a Run AI provider. */
+  readonly VITE_ENABLE_WEBLLM?: string;
 }
 
 interface ImportMeta {

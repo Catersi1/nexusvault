@@ -25,6 +25,7 @@ import {
   setMinimizeApiCalls as persistMinimizeApi,
 } from '../utils/llmCacheUtils';
 import { recoverStaleProcessingDoc } from '../pipeline/normalizeDocument';
+import { migrateLlmProviderDefault } from '../services/ollamaService';
 import type { KgLibraryCanvasPayload } from '../components/KgLibraryView';
 
 /**
@@ -387,6 +388,9 @@ export function useVaultSession() {
       if (savedDarkMode) setIsDarkMode(savedDarkMode === 'true');
 
       await checkKeyStatus();
+
+      const hasExistingVault = docsToUse.length > 0 || !!cachedLogic || !!cachedWikis || !!cachedCanvas || !!(cachedBounties && cachedBounties.length);
+      migrateLlmProviderDefault(hasExistingVault);
 
       // Mark as hydrated only AFTER all state updates have potentially fired
       isHydratedRef.current = true;

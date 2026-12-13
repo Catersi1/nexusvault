@@ -151,6 +151,8 @@ const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkM
         result = await generateForensicWikiKimi(name, contexts, ragContext);
       } else if (provider === 'claude') {
         result = await generateForensicWikiClaude(name, contexts, ragContext);
+      } else if (provider === 'webllm') {
+        result = await generateForensicWikiOllama(getOllamaModel(), name, contexts);
       } else if (provider === 'gemini' && minimizeApiCalls) {
         try {
           if (await ollamaAvailable()) {
