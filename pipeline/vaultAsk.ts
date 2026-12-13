@@ -50,15 +50,31 @@ export function citationsInAnswer(answer: string, excerpts: VaultExcerpt[]): Vau
   const seen = new Set<string>();
   for (const match of answer.matchAll(/\[([^\]]+)\]/g)) {
     const token = match[1].trim().toLowerCase();
-    const hit = excerpts.find(
-      (excerpt) => excerpt.docId.toLowerCase() === token || excerpt.title.toLowerCase() === token
-    );
+    const hit = excerpts.find((excerpt) => excerpt.docId.toLowerCase() === token);
     if (hit && !seen.has(hit.docId)) {
       seen.add(hit.docId);
       found.push(hit);
     }
   }
   return found;
+}
+
+const MISSING_EVIDENCE = 'The vault does not contain a cited passage for this answer.';
+
+/** Keep a citation only when it names a real excerpt, and say so when a quote is not in that text. */
+export function groundVaultAnswer(answer: string, excerpts: VaultExcerpt[]): { answer: string; citations: VaultExcerpt[]; missingEvidence: boolean } {
+  const citations = citationsInAnswer(answer, excerpts);
+  const quotes = [...answer.matchAll(/["“]([^"”]{6,})["”]/g)].map((match) => match[1]);
+  const missingQuotes = quotes.filter((quote) => !citations.some((citation) => citation.excerpt.includes(quote)));
+  const admitsGap = /does not contain/i.test(answer);
+  const missingEvidence = !admitsGap && (citations.length === 0 || missingQuotes.length > 0);
+  let text = answer;
+  if (!admitsGap && citations.length === 0 && excerpts.length > 0) {
+    text = `${answer}\n\n${MISSING_EVIDENCE}`;
+  } else if (missingQuotes.length > 0) {
+    text = `${answer}\n\nA quoted phrase was not found in the cited vault text: "${missingQuotes[0]}".`;
+  }
+  return { answer: text, citations, missingEvidence };
 }
 
 export async function askVaultWithChat(
@@ -69,6 +85,10 @@ export async function askVaultWithChat(
 ): Promise<{ answer: string; citations: VaultExcerpt[]; prompt: string }> {
   const excerpts = selectVaultExcerpts(docs, question);
   const prompt = buildVaultAskPrompt(question, excerpts, graphLines);
-  const answer = excerpts.length === 0 ? 'The vault does not contain extracted text yet.' : await chat(prompt);
-  return { answer, citations: citationsInAnswer(answer, excerpts), prompt };
+  if (excerpts.length === 0) {
+    return { answer: 'The vault does not contain extracted text yet.', citations: [], prompt };
+  }
+  const raw = await chat(prompt);
+  const grounded = groundVaultAnswer(raw, excerpts);
+  return { answer: grounded.answer, citations: grounded.citations, prompt };
 }
