@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DocumentData } from '../types';
-import { askVaultWithChat, citationsInAnswer, selectVaultExcerpts } from './vaultAsk';
+import { askVaultWithChat, citationsInAnswer, groundVaultAnswer, selectVaultExcerpts } from './vaultAsk';
 
 function doc(id: string, title: string, text: string): DocumentData {
   return {
@@ -55,6 +55,24 @@ describe('vault ask', () => {
     });
     await askVaultWithChat('Who is Elena?', docs, chat, ['Elena Vargas: Harbor Foundation (mentioned with)']);
     expect(chat).toHaveBeenCalledOnce();
+  });
+
+  it('says when an answer is not grounded in the cited text', () => {
+    const excerpts = selectVaultExcerpts(docs, 'Harbor');
+    const uncited = groundVaultAnswer('Elena definitely forged the minutes.', excerpts);
+    expect(uncited.missingEvidence).toBe(true);
+    expect(uncited.answer).toMatch(/does not contain a cited passage/);
+    expect(uncited.citations).toEqual([]);
+
+    const invented = groundVaultAnswer('She wrote "forged the seal" [letter-1].', excerpts);
+    expect(invented.missingEvidence).toBe(true);
+    expect(invented.answer).toMatch(/not found in the cited vault text/);
+
+    const cited = groundVaultAnswer('Elena Vargas signed the minutes [letter-1].', excerpts);
+    expect(cited.missingEvidence).toBe(false);
+    expect(cited.citations.map((item) => item.docId)).toEqual(['letter-1']);
+    const source = `${docs[0].title}\n${docs[0].textContent}`;
+    expect(source.includes(cited.citations[0].excerpt)).toBe(true);
   });
 
   it('does not call the model when the vault has no text', async () => {
