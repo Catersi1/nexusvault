@@ -264,6 +264,7 @@ const AppShell: React.FC<Props> = ({ session, pipeline }) => {
               ragChunks={ragChunks}
               caseLogic={caseLogic}
               graphSerialized={graphSerialized}
+              onGraphChange={setGraphSerialized}
             />
           )}
           {activeTab === ProjectTab.LIBRARY && (
