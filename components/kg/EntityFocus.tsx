@@ -4,6 +4,7 @@ import type { SerializedGraphState } from '../../services/GraphService';
 import { createLocalGraphStore } from '../../services/graphStore/localGraphStore';
 import { filterGraphNodes } from '../../services/graphStore/filterGraphNodes';
 import { evidencePassages } from '../../services/graphStore/evidencePassages';
+import { buildEntityProfile } from '../../services/graphStore/entityProfile';
 
 const TYPES = ['All', 'Person', 'Org', 'Gov', 'Other', 'Wiki'];
 
@@ -25,6 +26,7 @@ export function EntityFocus({
   const selected = matches.find((node) => node.id === selectedId) || store.snapshot().nodes.find((node) => node.id === selectedId);
   const neighbors = selected ? store.neighbors(selected.id) : [];
   const passages = selected ? evidencePassages(documents, selected.label, selected.aliases) : [];
+  const profile = selected ? buildEntityProfile(documents, selected.label, selected.aliases) : null;
   const byId = new Map(store.snapshot().nodes.map((node) => [node.id, node.label]));
   const field = `p-2 rounded-lg text-xs border ${isDarkMode ? 'bg-slate-950 border-slate-700' : 'bg-white border-slate-200'}`;
 
@@ -67,6 +69,16 @@ export function EntityFocus({
             );
           })}
         </ul>
+      )}
+      {profile && (profile.signals.length > 0 || profile.timeline.length > 0) && (
+        <div className="text-xs space-y-1">
+          {profile.signals.map((signal) => (
+            <p key={`${signal.docTitle}-${signal.value}`}>{signal.category}: {signal.value} ({signal.docTitle})</p>
+          ))}
+          {profile.timeline.map((event) => (
+            <p key={`${event.docTitle}-${event.date}-${event.event}`}>{event.date}: {event.event}</p>
+          ))}
+        </div>
       )}
       {selected && passages.length > 0 && (
         <ul className="text-xs space-y-1">
