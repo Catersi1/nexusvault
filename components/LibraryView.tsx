@@ -6,6 +6,7 @@ import {
   Activity, Hash, Info, Zap, Database, ShieldCheck, Scale, ScanLine, CheckCircle2, Download, Upload, Calendar
 } from 'lucide-react';
 import { DocumentData, DocumentRelevanceTag } from '../types';
+import { filterVaultDocuments } from '../utils/vaultSearch';
 
 const LIBRARY_COL_WIDTHS_KEY = 'nexus_library_col_widths_v1';
 const DEFAULT_FILE_COL_PX = 168; // ~10.5rem
@@ -414,25 +415,10 @@ const LibraryView: React.FC<Props> = ({
     return m;
   }, [nonZeroDocs]);
 
-  const filteredDocs = useMemo(() => {
-    const raw = deferredSearch.trim();
-    const q = raw.toLowerCase();
-    if (!q) return nonZeroDocs;
-
-    const numericOnly = raw.replace(/^#\s*/, '').trim();
-    if (/^\d+$/.test(numericOnly)) {
-      const n = parseInt(numericOnly, 10);
-      if (n >= 1 && n <= nonZeroDocs.length) {
-        const doc = nonZeroDocs[n - 1];
-        return doc ? [doc] : [];
-      }
-    }
-
-    return nonZeroDocs.filter(doc =>
-      doc.title.toLowerCase().includes(q) ||
-      (doc.docCategory && doc.docCategory.toLowerCase().includes(q))
-    );
-  }, [nonZeroDocs, deferredSearch]);
+  const filteredDocs = useMemo(
+    () => filterVaultDocuments(nonZeroDocs, deferredSearch),
+    [nonZeroDocs, deferredSearch]
+  );
 
   const stats = useMemo(() => ({
     total: nonZeroDocs.length,
@@ -581,7 +567,7 @@ const LibraryView: React.FC<Props> = ({
            <input 
              value={search} onChange={e => setSearch(e.target.value)}
              className={`w-full p-2.5 pl-10 rounded-xl text-[11px] outline-none font-bold border transition-all ${isDarkMode ? 'bg-slate-900 border-slate-800 focus:border-indigo-500' : 'bg-white border-slate-200 focus:border-indigo-500 shadow-inner'}`}
-             placeholder="Search name / class — or #42 for vault number…"
+             placeholder="Search title, text, entities — or #42"
            />
            <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
         </div>
