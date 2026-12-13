@@ -85,10 +85,13 @@ const LocationsView: React.FC<Props> = ({ documents, isDarkMode }) => {
     const t = setTimeout(() => {
       if (!mapRef.current) return;
       const map = L.map(el, { center: initialCenter, zoom: initialZoom });
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-        maxZoom: 19,
-      }).addTo(map);
+      const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+      if (online) {
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+          maxZoom: 19,
+        }).addTo(map);
+      }
       mapInstanceRef.current = map;
       const markers: L.Marker[] = [];
       locationsWithCoords.forEach((loc) => {
@@ -174,6 +177,10 @@ const LocationsView: React.FC<Props> = ({ documents, isDarkMode }) => {
              </button>
           </div>
         </header>
+
+        {subTab === 'map' && typeof navigator !== 'undefined' && navigator.onLine === false && (
+          <p className="text-sm text-amber-600">Map tiles stay unloaded while offline. Markers still use coordinates already saved in the vault.</p>
+        )}
 
         {subTab === 'map' ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
