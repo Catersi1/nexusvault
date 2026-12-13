@@ -21,11 +21,12 @@ Local-first investigator. Cloud providers stay off unless the user turns one on.
 - Reader signal, event, intel, and location forms have labels. Enter in a single-line field submits the form. Icon buttons have names.
 - Canvas can ask Ollama for typed relationships such as employed_by. That button is the only trigger. A typed link replaces a same-document “mentioned with” edge.
 - Case Logic has a case-file note. It is saved with the vault, included in the local report, and available to local retrieval.
+- The timeline can be filtered by date, place, note, or source document without leaving the machine.
 
 ## Next
 
-- Filter the timeline by text on this machine.
-- Reader controls beyond the sidebar forms, if a pass still finds unlabeled icon buttons.
+- Keep scanning reader and canvas icon buttons for missing names.
+- If a vault is slow with hundreds of documents, virtualize the library list.
 
 ## Owner
 

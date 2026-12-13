@@ -1,6 +1,7 @@
 
 import React, { useState } from 'react';
 import { DocumentData, TimelineEvent } from '../types';
+import { filterTimelineEvents } from '../utils/timelineSearch';
 import { FileText, Calendar, Plus, Info, Check, X as CloseIcon, MapPin, Pencil } from 'lucide-react';
 
 interface Props {
@@ -16,6 +17,7 @@ const TimelineView: React.FC<Props> = ({ documents, onUpdateDoc, isDarkMode }) =
   const [showAdd, setShowAdd] = useState(false);
   const [newEvent, setNewEvent] = useState({ date: '', event: '', location: '', notes: '' });
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
+  const [timelineQuery, setTimelineQuery] = useState('');
   const [editDraft, setEditDraft] = useState({ date: '', event: '', location: '', userNotes: '', importance: '' as '' | 'low' | 'medium' | 'high' | 'critical', linkedDocIds: [] as string[] });
 
   const allEvents: FlattenedEvent[] = [
@@ -24,6 +26,8 @@ const TimelineView: React.FC<Props> = ({ documents, onUpdateDoc, isDarkMode }) =
     ),
     ...manualEvents.map(e => ({ ...e }))
   ].sort((a, b) => (new Date(a.date).getTime() || 0) - (new Date(b.date).getTime() || 0));
+
+  const visibleEvents = filterTimelineEvents(allEvents, timelineQuery);
 
   const handleAdd = () => {
     if (!newEvent.date || !newEvent.event) return;
@@ -141,6 +145,17 @@ const TimelineView: React.FC<Props> = ({ documents, onUpdateDoc, isDarkMode }) =
           </button>
         </header>
 
+        <div className="mb-8 max-w-xl">
+          <label htmlFor="timeline-search" className="text-[10px] font-black uppercase text-slate-500 block mb-2">Find an event</label>
+          <input
+            id="timeline-search"
+            value={timelineQuery}
+            onChange={(event) => setTimelineQuery(event.target.value)}
+            placeholder="Date, place, note, or document"
+            className={`w-full p-3 rounded-xl text-sm border outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}
+          />
+        </div>
+
         {showAdd && (
           <div className={`mb-10 p-8 rounded-[3rem] border animate-in slide-in-from-top-4 duration-300 ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-2xl'}`}>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
@@ -175,7 +190,10 @@ const TimelineView: React.FC<Props> = ({ documents, onUpdateDoc, isDarkMode }) =
           <div className={`absolute left-[1.5rem] md:left-[3.5rem] top-0 bottom-0 w-[2px] ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}></div>
 
           <div className="space-y-12 pb-40">
-            {allEvents.map((e: FlattenedEvent, i) => {
+            {visibleEvents.length === 0 && (
+              <p className="text-sm text-slate-500">No events match that search.</p>
+            )}
+            {visibleEvents.map((e: FlattenedEvent, i) => {
               const linkedDocs = getLinkedDocs(e);
               const isEditing = editingEventId === e.id;
               const heat = getImportanceStyle(e.importance);
