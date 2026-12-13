@@ -6,6 +6,7 @@
 
 import { DirectedGraph } from 'graphology';
 import { applyAutomaticMerges, collapseAliasNodes } from './graphStore/entityAliases';
+import { cooccurrenceSpan } from './graphStore/cooccurrence';
 import type { DocumentData, ManualSignal, ForensicWiki } from '../types';
 
 export type GraphNodeAttributes = {
@@ -27,6 +28,9 @@ export type GraphEdgeAttributes = {
   evidence?: string;
   evidenceDocIds?: string[];
   stance?: string;
+  /** rule = co-occurrence in the text. model = Ollama. user = drawn by hand. */
+  source?: 'rule' | 'model' | 'user';
+  confidence?: number;
 };
 
 export type GraphInstance = DirectedGraph<GraphNodeAttributes, GraphEdgeAttributes>;
@@ -208,6 +212,8 @@ export function addFromAiRelations(
         type: nextType,
         evidence: nextEvidence,
         evidenceDocIds: evidenceDocId ? [evidenceDocId] : [],
+        source: 'model',
+        confidence: 0.55,
       });
     } else if (nextType !== 'mentioned with') {
       const edge = graph.edge(srcId, tgtId);
@@ -247,15 +253,21 @@ export function getGraphData(graph: GraphInstance | null): { nodes: Array<{ id: 
 /** Link entities that appear in the same document. This stays on the machine. */
 export function linkCooccurringEntities(graph: GraphInstance, documents: DocumentData[]): void {
   documents.forEach((doc) => {
-    const ids = [...new Set((doc.entities || []).map((entity) => nodeId(entity.name)))]
-      .filter((id) => id.length >= 2 && graph.hasNode(id))
-      .slice(0, 8);
-    for (let i = 0; i < ids.length; i++) {
-      for (let j = i + 1; j < ids.length; j++) {
-        if (graph.hasDirectedEdge(ids[i], ids[j])) continue;
-        graph.addDirectedEdge(ids[i], ids[j], {
+    const names = [...new Set((doc.entities || []).map((entity) => (entity.name || '').trim()).filter((name) => name.length >= 2))];
+    const text = doc.textContent || '';
+    for (let i = 0; i < names.length; i++) {
+      for (let j = i + 1; j < names.length; j++) {
+        const span = cooccurrenceSpan(text, names[i], names[j]);
+        if (!span) continue;
+        const src = nodeId(names[i]);
+        const tgt = nodeId(names[j]);
+        if (!graph.hasNode(src) || !graph.hasNode(tgt) || graph.hasDirectedEdge(src, tgt)) continue;
+        graph.addDirectedEdge(src, tgt, {
           type: 'mentioned with',
+          evidence: span.evidence,
           evidenceDocIds: [doc.id],
+          source: 'rule',
+          confidence: 0.6,
         });
       }
     }

@@ -25,6 +25,7 @@ Local-first investigator. Cloud providers stay off unless the user turns one on.
 - The graph store is local. Boot builds a graph from vault entities when none is saved. Graph library → Vault reads that store. Neo4j is not required to build, run, or test.
 - Graph library can find a short path between two names in that local graph.
 - A comma-reversed name is merged automatically when the other form is already in the graph. The merge records that a rule did it and how confident it is, and it can be undone. Initials and a different given name are not merged.
+- A co-occurrence link is added only when both names appear near each other in the document text. The edge stores that exact slice, and it is marked as a rule. A model link is marked as a model suggestion that was applied.
 - Graph library can filter entities by type and list the links around one name.
 - Focusing a name shows the passage in each document that mentions that name or an alias.
 - The same focus lists signals and timeline rows for that name across the vault.
