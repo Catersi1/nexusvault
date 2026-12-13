@@ -151,7 +151,7 @@ const ReaderView: React.FC<Props> = (props) => {
       
       <header className={`px-4 py-3 border-b flex items-center justify-between flex-shrink-0 z-50 ${isDarkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-sm'} backdrop-blur-md`}>
         <div className="flex items-center gap-3 min-w-0">
-          <button onClick={onBack} className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-all"><ArrowLeft size={18} /></button>
+          <button type="button" aria-label="Back to library" onClick={onBack} className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-all focus-visible:ring-2 focus-visible:ring-indigo-400"><ArrowLeft size={18} /></button>
           <div className="min-w-0">
             <h2 className="text-[10px] font-black uppercase truncate max-w-[150px]">{doc.title}</h2>
             <p className="text-[7px] font-bold text-slate-500 uppercase">Category: {doc.docCategory || 'Unclassified'}</p>
@@ -265,8 +265,8 @@ const ReaderView: React.FC<Props> = (props) => {
              )
            )}
            <div className={`flex p-1 rounded-xl border ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
-              <button onClick={() => setViewMode('transcript')} className={`px-3 py-1 rounded-lg text-[8px] font-black uppercase transition-all ${viewMode === 'transcript' ? 'bg-white dark:bg-slate-700 shadow-sm' : 'text-slate-500'}`}>Text</button>
-              <button onClick={() => setViewMode('source')} className={`px-3 py-1 rounded-lg text-[8px] font-black uppercase transition-all ${viewMode === 'source' ? 'bg-white dark:bg-slate-700 shadow-sm' : 'text-slate-500'}`}>PDF</button>
+              <button type="button" aria-pressed={viewMode === 'transcript'} onClick={() => setViewMode('transcript')} className={`px-3 py-1 rounded-lg text-[8px] font-black uppercase transition-all focus-visible:ring-2 focus-visible:ring-indigo-400 ${viewMode === 'transcript' ? 'bg-white dark:bg-slate-700 shadow-sm' : 'text-slate-500'}`}>Text</button>
+              <button type="button" aria-pressed={viewMode === 'source'} onClick={() => setViewMode('source')} className={`px-3 py-1 rounded-lg text-[8px] font-black uppercase transition-all focus-visible:ring-2 focus-visible:ring-indigo-400 ${viewMode === 'source' ? 'bg-white dark:bg-slate-700 shadow-sm' : 'text-slate-500'}`}>PDF</button>
            </div>
           {viewMode === 'transcript' && doc?.textContent?.trim() && (
             <div className={`flex items-center gap-2 flex-wrap rounded-xl border p-1 ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
@@ -329,7 +329,7 @@ const ReaderView: React.FC<Props> = (props) => {
              <button onClick={zoomReset} className="min-w-[2.25rem] py-2 text-[9px] font-black tabular-nums" aria-label="Reset zoom">{docZoom}%</button>
              <button onClick={zoomIn} className="p-2 rounded-r-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors" aria-label="Zoom in"><ZoomIn size={14} /></button>
            </div>
-           <button onClick={() => setShowSidebar(!showSidebar)} className="md:hidden p-2 bg-indigo-600 text-white rounded-lg shadow-lg">
+           <button type="button" aria-label={showSidebar ? 'Hide reader tools' : 'Show reader tools'} onClick={() => setShowSidebar(!showSidebar)} className="md:hidden p-2 bg-indigo-600 text-white rounded-lg shadow-lg focus-visible:ring-2 focus-visible:ring-indigo-400">
              {showSidebar ? <X size={16} /> : <Menu size={16} />}
            </button>
         </div>
@@ -341,8 +341,10 @@ const ReaderView: React.FC<Props> = (props) => {
         <aside className={`${showSidebar ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 md:translate-y-0 md:opacity-100'} absolute md:relative top-0 left-0 right-0 md:right-auto md:w-72 lg:w-80 h-auto md:h-full border-b md:border-b-0 md:border-r flex flex-col overflow-hidden flex-shrink-0 transition-all duration-300 z-40 ${isDarkMode ? 'bg-slate-900 border-slate-800 shadow-2xl' : 'bg-slate-50 border-slate-100 shadow-lg'}`}>
           <div className="p-2 border-b flex gap-1 bg-slate-950/5">
              <button
+               type="button"
+               aria-pressed={sidebarMode === 'pages'}
                onClick={() => setSidebarMode('pages')}
-               className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'pages' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}
+               className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all focus-visible:ring-2 focus-visible:ring-indigo-400 ${sidebarMode === 'pages' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}
              >
                Index
                {doc.pagePreviews.length > 0 && (
@@ -352,8 +354,10 @@ const ReaderView: React.FC<Props> = (props) => {
                )}
              </button>
              <button
+               type="button"
+               aria-pressed={sidebarMode === 'signals'}
                onClick={() => setSidebarMode('signals')}
-               className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'signals' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}
+               className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all focus-visible:ring-2 focus-visible:ring-indigo-400 ${sidebarMode === 'signals' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}
              >
                Signals
                {(doc.manualSignals ?? []).length > 0 && (
@@ -363,8 +367,10 @@ const ReaderView: React.FC<Props> = (props) => {
                )}
              </button>
              <button
+               type="button"
+               aria-pressed={sidebarMode === 'intel'}
                onClick={() => setSidebarMode('intel')}
-               className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'intel' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}
+               className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all focus-visible:ring-2 focus-visible:ring-indigo-400 ${sidebarMode === 'intel' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}
              >
                Intel
                {(doc.infoFound ?? []).length > 0 && (
@@ -374,8 +380,10 @@ const ReaderView: React.FC<Props> = (props) => {
                )}
              </button>
              <button
+               type="button"
+               aria-pressed={sidebarMode === 'events'}
                onClick={() => setSidebarMode('events')}
-               className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-1 ${sidebarMode === 'events' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}
+               className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-1 focus-visible:ring-2 focus-visible:ring-indigo-400 ${sidebarMode === 'events' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}
              >
                Events
                {sortedTimeline.length > 0 && (
@@ -385,8 +393,10 @@ const ReaderView: React.FC<Props> = (props) => {
                )}
              </button>
              <button
+               type="button"
+               aria-pressed={sidebarMode === 'locations'}
                onClick={() => setSidebarMode('locations')}
-               className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all ${sidebarMode === 'locations' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}
+               className={`flex-1 p-2 rounded-lg text-[7px] font-black uppercase tracking-widest transition-all focus-visible:ring-2 focus-visible:ring-indigo-400 ${sidebarMode === 'locations' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500'}`}
              >
                Locations
                {readerLocationsCombined.length > 0 && (
@@ -401,8 +411,8 @@ const ReaderView: React.FC<Props> = (props) => {
             {sidebarMode === 'pages' ? (
               <div className="grid grid-cols-4 md:grid-cols-2 gap-2">
                 {doc.pagePreviews.map((p, i) => (
-                  <button key={i} onClick={() => scrollToPage(i)} className="w-full group rounded-lg border-2 border-transparent hover:border-indigo-500 transition-all overflow-hidden relative aspect-[3/4]">
-                    <img src={p} className="w-full h-full object-cover opacity-80" />
+                  <button key={i} type="button" aria-label={`Show page ${i + 1}`} onClick={() => scrollToPage(i)} className="w-full group rounded-lg border-2 border-transparent hover:border-indigo-500 transition-all overflow-hidden relative aspect-[3/4] focus-visible:ring-2 focus-visible:ring-indigo-400">
+                    <img src={p} alt="" className="w-full h-full object-cover opacity-80" />
                     <div className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover:opacity-100 text-[10px] text-white font-black">{i+1}</div>
                   </button>
                 ))}
@@ -411,23 +421,32 @@ const ReaderView: React.FC<Props> = (props) => {
               <ReaderSignalsPanel session={session} />
             ) : sidebarMode === 'intel' ? (
               <div className="space-y-6">
-                <div className="space-y-3">
-                    <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Capture Information Bit</p>
-                    <textarea 
+                <form
+                  className="space-y-3"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    handleAddBit();
+                  }}
+                >
+                    <label htmlFor="reader-bit-text" className="text-[8px] font-black text-slate-400 uppercase tracking-widest block">Capture Information Bit</label>
+                    <textarea
+                      id="reader-bit-text"
                       value={newBit.text} onChange={e => setNewBit({...newBit, text: e.target.value})}
                       placeholder="Capture specific finding..."
-                      className={`w-full h-24 p-3 rounded-xl text-[10px] font-medium border outline-none resize-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200 shadow-inner'}`}
+                      className={`w-full h-24 p-3 rounded-xl text-[10px] font-medium border outline-none resize-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200 shadow-inner'}`}
                     />
                     <div className="flex gap-2">
-                      <select 
+                      <label htmlFor="reader-bit-type" className="sr-only">Information type</label>
+                      <select
+                        id="reader-bit-type"
                         value={newBit.type} onChange={e => setNewBit({...newBit, type: e.target.value as any})}
-                        className={`flex-1 p-2 rounded-xl text-[8px] font-black uppercase border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
+                        className={`flex-1 p-2 rounded-xl text-[8px] font-black uppercase border outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
                       >
                         {['Insight', 'Development', 'Crucial', 'Correction', 'Quote'].map(t => <option key={t} value={t}>{t}</option>)}
                       </select>
-                      <button onClick={handleAddBit} className="p-2 bg-emerald-600 text-white rounded-xl shadow-lg"><Save size={16} /></button>
+                      <button type="submit" aria-label="Save information bit" className="p-2 bg-emerald-600 text-white rounded-xl shadow-lg focus-visible:ring-2 focus-visible:ring-indigo-400"><Save size={16} /></button>
                     </div>
-                 </div>
+                 </form>
 
                  <div className="space-y-2 border-t pt-4 border-slate-500/10">
                     <p className="text-[8px] font-black text-slate-500 uppercase mb-2">Information Streams ({doc.infoFound.length})</p>
@@ -435,7 +454,7 @@ const ReaderView: React.FC<Props> = (props) => {
                       <div key={bit.id} className={`p-3 rounded-lg border space-y-2 ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-white border-slate-100 shadow-sm'}`}>
                         <div className="flex items-center justify-between">
                            <span className={`px-2 py-0.5 rounded text-[6px] font-black uppercase ${bit.type === 'Crucial' ? 'bg-rose-500 text-white' : 'bg-indigo-500 text-white'}`}>{bit.type}</span>
-                           <button onClick={() => removeBit(bit.id)} className="text-slate-400 hover:text-rose-500"><Trash2 size={10} /></button>
+                           <button type="button" aria-label="Remove information bit" onClick={() => removeBit(bit.id)} className="text-slate-400 hover:text-rose-500 focus-visible:ring-2 focus-visible:ring-rose-400"><Trash2 size={10} /></button>
                         </div>
                         <p className="text-[10px] font-medium italic leading-relaxed text-slate-600 dark:text-slate-400">"{bit.text}"</p>
                       </div>
@@ -444,19 +463,29 @@ const ReaderView: React.FC<Props> = (props) => {
               </div>
             ) : sidebarMode === 'events' ? (
               <div className="space-y-6">
-                <div className="space-y-3">
+                <form
+                  className="space-y-3"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    handleAddEvent();
+                  }}
+                >
                   <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2"><Calendar size={12} /> Events</p>
-                  <textarea 
+                  <label htmlFor="reader-event-text" className="sr-only">Event description</label>
+                  <textarea
+                    id="reader-event-text"
                     value={newEvent.event} onChange={e => setNewEvent({ ...newEvent, event: e.target.value })}
                     placeholder="Event description..."
-                    className={`w-full h-20 p-3 rounded-xl text-[10px] font-medium border outline-none resize-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200 shadow-inner'}`}
+                    className={`w-full h-20 p-3 rounded-xl text-[10px] font-medium border outline-none resize-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200 shadow-inner'}`}
                   />
-                  <input 
+                  <label htmlFor="reader-event-date" className="sr-only">Event date</label>
+                  <input
+                    id="reader-event-date"
                     type="date" value={newEvent.date} onChange={e => setNewEvent({ ...newEvent, date: e.target.value })}
-                    className={`w-full p-2.5 rounded-xl text-[10px] font-black border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
+                    className={`w-full p-2.5 rounded-xl text-[10px] font-black border outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
                   />
-                  <button onClick={handleAddEvent} className="w-full py-2.5 bg-indigo-600 text-white rounded-xl text-[9px] font-black uppercase shadow-lg flex items-center justify-center gap-2"><Plus size={14} /> Add to timeline</button>
-                </div>
+                  <button type="submit" className="w-full py-2.5 bg-indigo-600 text-white rounded-xl text-[9px] font-black uppercase shadow-lg flex items-center justify-center gap-2 focus-visible:ring-2 focus-visible:ring-indigo-400"><Plus size={14} /> Add to timeline</button>
+                </form>
                 <div className="space-y-2 border-t pt-4 border-slate-500/10">
                   <p className="text-[8px] font-black text-slate-500 uppercase mb-2">Events ({sortedTimeline.length}) — appear in Timeline tab by date</p>
                   {sortedTimeline.map(ev => (
@@ -466,7 +495,7 @@ const ReaderView: React.FC<Props> = (props) => {
                           <p className="text-[9px] font-mono font-bold text-indigo-500">{ev.date}</p>
                           <p className="text-[10px] font-medium leading-snug truncate" title={ev.event}>{ev.event}</p>
                         </div>
-                        <button onClick={() => removeEvent(ev.id)} className="text-slate-400 hover:text-rose-500 flex-shrink-0"><Trash2 size={10} /></button>
+                        <button type="button" aria-label={`Remove event ${ev.event}`} onClick={() => removeEvent(ev.id)} className="text-slate-400 hover:text-rose-500 flex-shrink-0 focus-visible:ring-2 focus-visible:ring-rose-400"><Trash2 size={10} /></button>
                       </div>
                     </div>
                   ))}
@@ -483,9 +512,10 @@ const ReaderView: React.FC<Props> = (props) => {
                 <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2"><MapPin size={12} /> Locations</p>
                 <p className="text-[8px] text-slate-500">Extracted and tagged locations for this document. View all on the Locations tab.</p>
                 <div className="space-y-2">
-                  <p className="text-[8px] font-black text-slate-500 uppercase">Add location</p>
+                  <label htmlFor="reader-location-name" className="text-[8px] font-black text-slate-500 uppercase block">Add location</label>
                   <div className="flex gap-2">
                     <input
+                      id="reader-location-name"
                       type="text"
                       value={newLocationName}
                       onChange={(e) => setNewLocationName(e.target.value)}
@@ -550,6 +580,7 @@ const ReaderView: React.FC<Props> = (props) => {
                               type="button"
                               onClick={() => handleRemoveLocationEntry(loc)}
                               className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10"
+                              aria-label={`Remove location ${loc.name}`}
                               title="Remove this location from this document"
                             >
                               <Trash2 size={12} />

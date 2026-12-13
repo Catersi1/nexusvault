@@ -111,32 +111,44 @@ export function ReaderSignalsPanel({ session }: { session: ReaderSession }) {
   } = session;
   return (
               <div className="space-y-6">
-                 <div className="space-y-3">
-                    <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Tag Signal</p>
-                    <input 
+                 <form
+                   className="space-y-3"
+                   onSubmit={(event) => {
+                     event.preventDefault();
+                     handleAddSignal();
+                   }}
+                 >
+                    <label htmlFor="reader-signal-name" className="text-[8px] font-black text-slate-400 uppercase tracking-widest block">Tag Signal</label>
+                    <input
+                      id="reader-signal-name"
                       value={newSignal.value} onChange={e => setNewSignal({...newSignal, value: e.target.value})}
                       placeholder="Name, title, or record..."
-                      className={`w-full p-2.5 rounded-xl text-[10px] font-black border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200 shadow-inner'}`}
+                      className={`w-full p-2.5 rounded-xl text-[10px] font-black border outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200 shadow-inner'}`}
                     />
+                    <label htmlFor="reader-signal-role" className="sr-only">Why this signal matters</label>
                     <textarea
+                      id="reader-signal-role"
                       value={newSignal.forensicRole}
                       onChange={e => setNewSignal({ ...newSignal, forensicRole: e.target.value })}
                       placeholder="Description / why this matters..."
-                      className={`w-full h-20 p-2.5 rounded-xl text-[10px] font-medium border outline-none resize-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200 shadow-inner'}`}
+                      className={`w-full h-20 p-2.5 rounded-xl text-[10px] font-medium border outline-none resize-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200 shadow-inner'}`}
                     />
                     <div className="flex gap-2">
-                      <select 
+                      <label htmlFor="reader-signal-category" className="sr-only">Signal category</label>
+                      <select
+                        id="reader-signal-category"
                         value={newSignal.category} onChange={e => setNewSignal({...newSignal, category: e.target.value as ManualSignal['category']})}
-                        className={`flex-1 p-2 rounded-xl text-[8px] font-black uppercase border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
+                        className={`flex-1 p-2 rounded-xl text-[8px] font-black uppercase border outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
                       >
                         {SIGNAL_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
                       </select>
-                      <button onClick={handleAddSignal} className="p-2 bg-indigo-600 text-white rounded-xl shadow-lg"><Plus size={16} /></button>
+                      <button type="submit" aria-label="Add signal" className="p-2 bg-indigo-600 text-white rounded-xl shadow-lg focus-visible:ring-2 focus-visible:ring-indigo-400"><Plus size={16} /></button>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[7px] font-black text-slate-500 uppercase block mb-1">Political lean</label>
-                        <select 
+                        <label htmlFor="reader-signal-lean" className="text-[7px] font-black text-slate-500 uppercase block mb-1">Political lean</label>
+                        <select
+                          id="reader-signal-lean"
                           value={newSignal.politicalBias} onChange={e => setNewSignal({...newSignal, politicalBias: e.target.value as PoliticalLean})}
                           className={`w-full p-2 rounded-lg text-[8px] font-black border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
                         >
@@ -144,23 +156,25 @@ export function ReaderSignalsPanel({ session }: { session: ReaderSession }) {
                         </select>
                       </div>
                       <div>
-                        <label className="text-[7px] font-black text-slate-500 uppercase block mb-1">Trust (0–100)</label>
-                        <input 
+                        <label htmlFor="reader-signal-trust" className="text-[7px] font-black text-slate-500 uppercase block mb-1">Trust (0–100)</label>
+                        <input
+                          id="reader-signal-trust"
                           type="number" min={0} max={100} value={newSignal.trustScore}
                           onChange={e => setNewSignal({...newSignal, trustScore: Math.min(100, Math.max(0, parseInt(e.target.value, 10) || 0))})}
                           className={`w-full p-2 rounded-lg text-[8px] font-black border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
                         />
                       </div>
                     </div>
-                 </div>
+                 </form>
 
                  {/* Manual publisher / author override */}
                  <div className="space-y-2 border-t pt-4 border-slate-500/10">
                    <p className="text-[8px] font-black text-slate-500 uppercase">Document source fields</p>
                    <div className="space-y-2">
                      <div>
-                       <label className="text-[7px] font-black text-slate-500 uppercase block mb-1">Document title</label>
+                       <label htmlFor="reader-doc-title" className="text-[7px] font-black text-slate-500 uppercase block mb-1">Document title</label>
                        <input
+                         id="reader-doc-title"
                          type="text"
                          value={doc.title ?? ''}
                          onChange={(e) => onUpdateDoc({ ...doc, title: e.target.value })}
@@ -169,8 +183,9 @@ export function ReaderSignalsPanel({ session }: { session: ReaderSession }) {
                        />
                      </div>
                      <div>
-                       <label className="text-[7px] font-black text-slate-500 uppercase block mb-1">Document political lean</label>
+                       <label htmlFor="reader-doc-lean" className="text-[7px] font-black text-slate-500 uppercase block mb-1">Document political lean</label>
                        <select
+                         id="reader-doc-lean"
                          value={doc.docBias ?? 'None'}
                          onChange={(e) => onUpdateDoc({ ...doc, docBias: e.target.value as PoliticalLean })}
                          className={`w-full p-2 rounded-xl text-[8px] font-black uppercase border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
@@ -179,7 +194,7 @@ export function ReaderSignalsPanel({ session }: { session: ReaderSession }) {
                        </select>
                      </div>
                      <div>
-                       <label className="text-[7px] font-black text-slate-500 uppercase flex items-center gap-1 mb-1">
+                       <label htmlFor="reader-publisher" className="text-[7px] font-black text-slate-500 uppercase flex items-center gap-1 mb-1">
                          <span>Publisher</span>
                          {getLeanMarkerClass(doc.publisherPoliticalLean) && (
                            <span
@@ -190,6 +205,7 @@ export function ReaderSignalsPanel({ session }: { session: ReaderSession }) {
                        </label>
                        <div className="flex gap-2">
                          <input
+                           id="reader-publisher"
                            type="text"
                            value={doc.publisher ?? ''}
                            onChange={(e) => onUpdateDoc({ ...doc, publisher: e.target.value })}
@@ -219,12 +235,14 @@ export function ReaderSignalsPanel({ session }: { session: ReaderSession }) {
                                  ? 'border-amber-500/60 bg-amber-500/15 text-amber-600 dark:text-amber-300'
                                  : 'border-amber-500/40 text-amber-600 dark:text-amber-300 hover:bg-amber-500/10'
                              }`}
+                             aria-label={editingLockedPublisher ? 'Lock publisher' : 'Edit publisher'}
                              title={editingLockedPublisher ? 'Lock corrected publisher and return to acknowledged orange state' : 'Temporarily unlock auto-detected publisher for editing'}
                            >
                              {editingLockedPublisher ? 'Lock' : 'Edit'}
                            </button>
                          )}
                          <select
+                           aria-label="Publisher political lean"
                            value={doc.publisherPoliticalLean ?? 'None'}
                            onChange={(e) => onUpdateDoc({ ...doc, publisherPoliticalLean: e.target.value as PoliticalLean })}
                            className={`w-24 p-2 rounded-xl text-[8px] font-black uppercase border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
@@ -235,7 +253,7 @@ export function ReaderSignalsPanel({ session }: { session: ReaderSession }) {
                        </div>
                      </div>
                      <div>
-                       <label className="text-[7px] font-black text-slate-500 uppercase flex items-center gap-1 mb-1">
+                       <label htmlFor="reader-author" className="text-[7px] font-black text-slate-500 uppercase flex items-center gap-1 mb-1">
                          <span>Author</span>
                          {getLeanMarkerClass(doc.authorPoliticalLean) && (
                            <span
@@ -246,6 +264,7 @@ export function ReaderSignalsPanel({ session }: { session: ReaderSession }) {
                        </label>
                        <div className="flex gap-2">
                          <input
+                           id="reader-author"
                            type="text"
                            value={doc.author ?? ''}
                            onChange={(e) => onUpdateDoc({ ...doc, author: e.target.value })}
@@ -275,12 +294,14 @@ export function ReaderSignalsPanel({ session }: { session: ReaderSession }) {
                                  ? 'border-amber-500/60 bg-amber-500/15 text-amber-600 dark:text-amber-300'
                                  : 'border-amber-500/40 text-amber-600 dark:text-amber-300 hover:bg-amber-500/10'
                              }`}
+                             aria-label={editingLockedAuthor ? 'Lock author' : 'Edit author'}
                              title={editingLockedAuthor ? 'Lock corrected author and return to acknowledged orange state' : 'Temporarily unlock auto-detected author for editing'}
                            >
                              {editingLockedAuthor ? 'Lock' : 'Edit'}
                            </button>
                          )}
                          <select
+                           aria-label="Author political lean"
                            value={doc.authorPoliticalLean ?? 'None'}
                            onChange={(e) => onUpdateDoc({ ...doc, authorPoliticalLean: e.target.value as PoliticalLean })}
                            className={`w-24 p-2 rounded-xl text-[8px] font-black uppercase border outline-none ${isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}
@@ -371,8 +392,8 @@ export function ReaderSignalsPanel({ session }: { session: ReaderSession }) {
                                   className={`w-full h-20 p-1.5 rounded text-[9px] font-medium border outline-none resize-none ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200'}`}
                                 />
                                 <div className="flex gap-1.5 mt-1.5">
-                                  <button onClick={saveEditingSignal} className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded bg-indigo-600 text-white text-[8px] font-black"><Save size={10} /> Save</button>
-                                  <button onClick={cancelEditingSignal} className="flex-1 py-1.5 rounded border border-slate-400 text-slate-500 text-[8px] font-black">Cancel</button>
+                                  <button type="button" onClick={saveEditingSignal} className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded bg-indigo-600 text-white text-[8px] font-black"><Save size={10} /> Save</button>
+                                  <button type="button" onClick={cancelEditingSignal} className="flex-1 py-1.5 rounded border border-slate-400 text-slate-500 text-[8px] font-black">Cancel</button>
                                 </div>
                               </div>
                             ) : (
@@ -402,8 +423,8 @@ export function ReaderSignalsPanel({ session }: { session: ReaderSession }) {
                           </div>
                           {!isEditing && (
                             <div className="flex items-center gap-0.5 flex-shrink-0">
-                              <button onClick={(e) => { e.stopPropagation(); startEditingSignal(sig); }} className="p-1.5 text-slate-400 hover:text-indigo-500 transition-colors" title="Edit subject"><Pencil size={12} /></button>
-                              <button onClick={(e) => { e.stopPropagation(); removeSignal(sig.id); }} className="p-1.5 text-slate-400 hover:text-rose-500 transition-colors" title="Remove"><Trash2 size={12} /></button>
+                              <button type="button" aria-label={`Edit ${sig.value}`} onClick={(e) => { e.stopPropagation(); startEditingSignal(sig); }} className="p-1.5 text-slate-400 hover:text-indigo-500 transition-colors focus-visible:ring-2 focus-visible:ring-indigo-400" title="Edit subject"><Pencil size={12} /></button>
+                              <button type="button" aria-label={`Remove ${sig.value}`} onClick={(e) => { e.stopPropagation(); removeSignal(sig.id); }} className="p-1.5 text-slate-400 hover:text-rose-500 transition-colors focus-visible:ring-2 focus-visible:ring-rose-400" title="Remove"><Trash2 size={12} /></button>
                             </div>
                           )}
                         </div>
@@ -411,7 +432,8 @@ export function ReaderSignalsPanel({ session }: { session: ReaderSession }) {
                         <div className="flex flex-nowrap items-center gap-1.5">
                           <div className="flex items-center gap-0.5 flex-shrink-0">
                             <span className="text-[6px] font-black text-slate-500 uppercase">Lean</span>
-                            <select 
+                            <select
+                              aria-label={`Political lean for ${sig.value}`}
                               value={sig.politicalBias ?? 'None'} onChange={e => updateSignal(sig.id, { politicalBias: e.target.value as PoliticalLean })}
                               className={`p-1 rounded text-[7px] font-black border outline-none min-w-0 ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200'}`}
                             >
@@ -420,7 +442,8 @@ export function ReaderSignalsPanel({ session }: { session: ReaderSession }) {
                           </div>
                           <div className="flex items-center gap-0.5 flex-shrink-0">
                             <span className="text-[6px] font-black text-slate-500 uppercase">Trust</span>
-                            <input 
+                            <input
+                              aria-label={`Trust score for ${sig.value}`}
                               type="number" min={0} max={100} value={sig.trustScore ?? 50}
                               onChange={e => updateSignal(sig.id, { trustScore: Math.min(100, Math.max(0, parseInt(e.target.value, 10) || 0)) })}
                               className={`w-10 p-1 rounded text-[7px] font-black border outline-none ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200'}`}
@@ -428,7 +451,8 @@ export function ReaderSignalsPanel({ session }: { session: ReaderSession }) {
                           </div>
                           <div className="flex items-center gap-0.5 flex-shrink-0">
                             <span className="text-[6px] font-black text-slate-500 uppercase whitespace-nowrap" title="Prior legal convictions">Conv.</span>
-                            <select 
+                            <select
+                              aria-label={`Prior convictions for ${sig.value}`}
                               value={sig.priorConvictions ?? 'Unknown'}
                               onChange={e => updateSignal(sig.id, { priorConvictions: e.target.value as PriorConvictions })}
                               className={`p-1 rounded text-[7px] font-black border outline-none min-w-0 ${isDarkMode ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200'}`}
