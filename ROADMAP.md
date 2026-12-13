@@ -24,7 +24,7 @@ Local-first investigator. Cloud providers stay off unless the user turns one on.
 - The timeline can be filtered by date, place, note, or source document without leaving the machine.
 - The graph store is local. Boot builds a graph from vault entities when none is saved. Graph library → Vault reads that store. Neo4j is not required to build, run, or test.
 - Graph library can find a short path between two names in that local graph.
-- Comma-reversed people collapse into one node. An explicit alias can be saved on the local graph.
+- Comma-reversed names are suggestions, not automatic merges. A confirmed merge is marked as user-confirmed and can be undone. Initials are not treated as the same person.
 - Graph library can filter entities by type and list the links around one name.
 - Focusing a name shows the passage in each document that mentions that name or an alias.
 - The same focus lists signals and timeline rows for that name across the vault.

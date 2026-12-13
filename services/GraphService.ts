@@ -16,6 +16,8 @@ export type GraphNodeAttributes = {
   evidenceDocIds?: string[];
   /** Other labels collapsed into this node. */
   aliases?: string[];
+  /** Who confirmed that those aliases are the same entity. */
+  aliasSource?: 'user' | 'rule' | 'model';
 };
 
 export type GraphEdgeAttributes = {
