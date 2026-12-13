@@ -28,11 +28,11 @@ Local-first investigator. Cloud providers stay off unless the user turns one on.
 - Graph library can filter entities by type and list the links around one name.
 - Focusing a name shows the passage in each document that mentions that name or an alias.
 - The same focus lists signals and timeline rows for that name across the vault.
+- Asking Ollama includes local graph links for names in the question. The model still runs only after you ask, and only when Ollama is selected.
 
 ## Next
 
-- Include local graph links in the Ollama vault question, still only when you ask.
-- Name the remaining icon-only buttons.
+- Name the remaining icon-only buttons in the canvas header.
 - Keep scanning reader and canvas icon buttons for missing names.
 - If a vault is slow with hundreds of documents, virtualize the library list.
 

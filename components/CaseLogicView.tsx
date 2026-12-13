@@ -2,6 +2,7 @@
 import React, { useState, useMemo } from 'react';
 import { Lightbulb, Scale, Plus, Trash2, Users, Sparkles, RefreshCw, Wand2, ShieldCheck, FileText, Database, Info, BookMarked, Edit2, ChevronDown, ChevronUp } from 'lucide-react';
 import { CaseLogic, DocumentData, CanvasNode, CanvasLink, RagChunk } from '../types';
+import type { SerializedGraphState } from '../services/GraphService';
 import { GeminiService } from '../services/geminiService';
 import { getLLMProvider, getOllamaModel, generateAiHypothesisOllama } from '../services/ollamaService';
 import { generateAiHypothesisLmStudio } from '../services/lmStudioService';
@@ -17,6 +18,7 @@ interface Props {
   logic: CaseLogic;
   setLogic: (logic: CaseLogic) => void;
   documents: DocumentData[];
+  graphSerialized?: SerializedGraphState | null;
   canvasNodes: CanvasNode[];
   canvasLinks: CanvasLink[];
   ragChunks: RagChunk[];
@@ -27,7 +29,7 @@ interface Props {
   minimizeApiCalls?: boolean;
 }
 
-const CaseLogicView: React.FC<Props> = ({ logic, setLogic, documents, canvasNodes, canvasLinks, ragChunks, setRagChunks, isDarkMode, ragEnabled = false, maxRagChunks = 8, minimizeApiCalls = false }) => {
+const CaseLogicView: React.FC<Props> = ({ logic, setLogic, documents, graphSerialized = null, canvasNodes, canvasLinks, ragChunks, setRagChunks, isDarkMode, ragEnabled = false, maxRagChunks = 8, minimizeApiCalls = false }) => {
   const [newFact, setNewFact] = useState('');
   const [newActor, setNewActor] = useState('');
   const [isSynthesizing, setIsSynthesizing] = useState(false);
@@ -213,7 +215,7 @@ const CaseLogicView: React.FC<Props> = ({ logic, setLogic, documents, canvasNode
           />
         </section>
 
-        <VaultAskPanel documents={documents} isDarkMode={isDarkMode} />
+        <VaultAskPanel documents={documents} graphSerialized={graphSerialized} isDarkMode={isDarkMode} />
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
            <div className={`border rounded-[3rem] p-10 flex flex-col ${isDarkMode ? 'bg-slate-900 border-slate-800 shadow-2xl' : 'bg-white border-slate-200 shadow-sm'}`}>
