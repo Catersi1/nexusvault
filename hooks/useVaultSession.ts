@@ -27,6 +27,7 @@ import {
 import { recoverStaleProcessingDoc } from '../pipeline/normalizeDocument';
 import { migrateLlmProviderDefault } from '../services/ollamaService';
 import { planDocumentSync, signatureMap } from '../services/documentSync';
+import { migrateVaultGraph } from '../services/graphStore/migrateVaultGraph';
 import type { KgLibraryCanvasPayload } from '../components/KgLibraryView';
 
 /**
@@ -355,7 +356,13 @@ export function useVaultSession() {
         setCanvasLinks(cachedCanvas.links || []);
       }
       const cachedGraph = await VaultService.getProjectState<SerializedGraphState>('graph');
-      if (cachedGraph) setGraphSerialized(cachedGraph);
+      const migrated = migrateVaultGraph(docsToUse, cachedGraph, cachedWikis || []);
+      if (migrated.created && migrated.snapshot.nodes.length > 0) {
+        setGraphSerialized(migrated.serialized);
+        await VaultService.saveProjectState('graph', migrated.serialized);
+      } else if (cachedGraph) {
+        setGraphSerialized(cachedGraph);
+      }
       const cachedSettings = await VaultService.getProjectState<{
         autoGraphEnabled?: boolean;
         ragEnabled?: boolean;

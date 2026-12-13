@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import React from 'react';
 import {
-  getNeo4jBridgeUrl,
-  neo4jBridgeExportAll,
   type Neo4jExportNode,
   type Neo4jExportRel,
   type Neo4jVaultExportSnapshot,
 } from '../services/neo4jBridgeService';
+import { migrateVaultGraph, vaultMirrorTables } from '../services/graphStore/migrateVaultGraph';
+import type { CaseLogic, DocumentData, ForensicWiki, RagChunk } from '../types';
+import type { SerializedGraphState } from '../services/GraphService';
 import {
   fileGraphToKg,
   KG_STORAGE_KEY_FILE,
   KG_STORAGE_KEY_NEO4J,
   loadNeo4jFromStorage,
-  neo4jExportToKg,
   pickNeo4jTableWithData,
   type KgGraph,
   type KgLibraryCanvasPayload,
@@ -24,10 +24,15 @@ export interface KgLibraryProps {
   isDarkMode: boolean;
   onImportToCanvas?: (payload: KgLibraryCanvasPayload) => void;
   onOpenSettings?: () => void;
+  documents?: DocumentData[];
+  wikis?: ForensicWiki[];
+  ragChunks?: RagChunk[];
+  caseLogic?: CaseLogic | null;
+  graphSerialized?: SerializedGraphState | null;
 }
 
 export function useKgLibrary(props: KgLibraryProps) {
-  const { isDarkMode, onImportToCanvas, onOpenSettings } = props;
+  const { isDarkMode, onImportToCanvas, onOpenSettings, documents = [], wikis = [], ragChunks = [], caseLogic = null, graphSerialized = null } = props;
   const [dataSource, setDataSource] = useState<'file' | 'neo4j'>('file');
 
   const [fileGraph, setFileGraph] = useState<KgGraph | null>(() => {
@@ -163,33 +168,53 @@ export function useKgLibrary(props: KgLibraryProps) {
     setNeo4jLimits(null);
   }, [dataSource, saveFileToStorage, saveNeo4jToStorage]);
 
-  const refreshFromNeo4j = useCallback(async () => {
-    const base = getNeo4jBridgeUrl().replace(/\/$/, '');
+  const refreshFromVault = useCallback(() => {
     setNeo4jLoading(true);
     setNeo4jError(null);
     try {
-      const res = await neo4jBridgeExportAll(base, {
-        maxNodes: 8000,
-        maxRels: 25000,
-        includeVault: true,
-      });
-      if (!res.ok) {
-        setNeo4jError(res.error || 'Export failed');
-        return;
-      }
-      const g = neo4jExportToKg(res.nodes || [], res.relationships || []);
+      const migrated = migrateVaultGraph(documents, graphSerialized, wikis);
+      const g: KgGraph = {
+        nodes: migrated.snapshot.nodes.map((node) => ({
+          id: node.id,
+          name: node.label,
+          type: node.type,
+          docIds: node.evidenceDocIds,
+          source_file: node.evidenceDocIds.length > 0 ? node.evidenceDocIds.join(', ') : undefined,
+        })),
+        relationships: migrated.snapshot.edges.map((edge) => ({
+          source: edge.source,
+          target: edge.target,
+          type: edge.type,
+          evidence: edge.evidence,
+        })),
+      };
+      const vault = vaultMirrorTables(documents, ragChunks, wikis, caseLogic) as Neo4jVaultExportSnapshot;
       setNeo4jGraph(g);
-      setNeo4jVault(res.vault ?? null);
-      saveNeo4jToStorage(g, res.vault ?? null);
-      setNeo4jLimits(res.limits || null);
+      setNeo4jVault(vault);
+      saveNeo4jToStorage(g, vault);
+      setNeo4jLimits(null);
       setDataSource('neo4j');
-      setNeo4jTable(pickNeo4jTableWithData(res.nodes, res.relationships, res.vault ?? null));
+      const exportNodes: Neo4jExportNode[] = g.nodes.map((node) => ({
+        id: node.id || '',
+        name: node.name || '',
+        type: node.type,
+        docIds: node.docIds,
+      }));
+      const exportRels: Neo4jExportRel[] = g.relationships.map((rel) => ({
+        source: rel.source || '',
+        target: rel.target || '',
+        type: rel.type,
+        evidence: rel.evidence,
+      }));
+      setNeo4jTable(pickNeo4jTableWithData(exportNodes, exportRels, vault));
       setSelectedNodeIds(new Set());
       setSelectedRelKeys(new Set());
+    } catch (error) {
+      setNeo4jError(error instanceof Error ? error.message : String(error));
     } finally {
       setNeo4jLoading(false);
     }
-  }, [saveNeo4jToStorage]);
+  }, [caseLogic, documents, graphSerialized, ragChunks, saveNeo4jToStorage, wikis]);
 
   const filteredNodes = useMemo(() => {
     if (!graph?.nodes.length) return [];
@@ -435,7 +460,8 @@ export function useKgLibrary(props: KgLibraryProps) {
     saveNeo4jToStorage,
     handleFileLoad,
     clearCurrentSource,
-    refreshFromNeo4j,
+    refreshFromVault,
+    refreshFromNeo4j: refreshFromVault,
     filteredNodes,
     filteredRels,
     qv,
