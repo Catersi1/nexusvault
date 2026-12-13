@@ -31,7 +31,7 @@ describe('cooccurrenceSpan', () => {
   it('links names that share a sentence and keeps the exact text', () => {
     const text = 'Dr. Elena Vargas met Harbor Foundation counsel on Tuesday.';
     const span = cooccurrenceSpan(text, 'Elena Vargas', 'Harbor Foundation');
-    expect(span?.evidence).toBe('Elena Vargas met Harbor Foundation');
+    expect(span?.evidence).toBe(text);
     expect(text.slice(span!.start, span!.end)).toBe(span?.evidence);
     expect(indexOfWholeName('Anniversary party for Ann', 'Ann')).toBeGreaterThan(-1);
     expect(indexOfWholeName('Anniversary', 'Ann')).toBe(-1);

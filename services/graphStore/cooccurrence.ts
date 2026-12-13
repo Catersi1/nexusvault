@@ -23,20 +23,32 @@ export type CooccurrenceSpan = { start: number; end: number; evidence: string };
  * Both names must appear as whole words, with at most `gap` characters between them.
  * The evidence string is the exact slice of the source that covers both names.
  */
-export function cooccurrenceSpan(text: string, left: string, right: string, gap = 240): CooccurrenceSpan | null {
-  const source = text || '';
-  const a = indexOfWholeName(source, left);
-  const b = indexOfWholeName(source, right);
-  if (a < 0 || b < 0) return null;
-  const aEnd = a + left.trim().length;
-  const bEnd = b + right.trim().length;
-  const start = Math.min(a, b);
-  const end = Math.max(aEnd, bEnd);
-  const between = Math.min(Math.abs(a - bEnd), Math.abs(b - aEnd));
-  if (between > gap) return null;
-  const evidence = source.slice(start, end);
-  if (!evidence.toLowerCase().includes(left.trim().toLowerCase()) || !evidence.toLowerCase().includes(right.trim().toLowerCase())) {
-    return null;
+function sentenceSpans(text: string): Array<{ start: number; end: number }> {
+  const spans: Array<{ start: number; end: number }> = [];
+  const marks = /[.!?]+/g;
+  let start = 0;
+  let mark: RegExpExecArray | null;
+  while ((mark = marks.exec(text)) !== null) {
+    const word = (text.slice(0, mark.index).match(/[A-Za-z]+$/) || [''])[0];
+    if (word.length === 1 || /^[A-Z]{2,3}$/.test(word) || /^(dr|mr|ms|mrs|prof|inc|ltd|jr|sr|st)$/i.test(word)) {
+      continue;
+    }
+    const end = mark.index + mark[0].length;
+    if (end > start) spans.push({ start, end });
+    start = end;
+    while (text[start] === ' ' || text[start] === '\n') start += 1;
   }
-  return { start, end, evidence };
+  if (start < text.length) spans.push({ start, end: text.length });
+  return spans;
+}
+
+/** Both names must be whole words in the same sentence. The evidence is that sentence, unchanged. */
+export function cooccurrenceSpan(text: string, left: string, right: string): CooccurrenceSpan | null {
+  const source = text || '';
+  for (const span of sentenceSpans(source)) {
+    const sentence = source.slice(span.start, span.end);
+    if (indexOfWholeName(sentence, left) < 0 || indexOfWholeName(sentence, right) < 0) continue;
+    return { start: span.start, end: span.end, evidence: sentence };
+  }
+  return null;
 }
