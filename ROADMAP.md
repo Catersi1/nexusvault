@@ -1,0 +1,25 @@
+# Roadmap
+
+Local-first investigator. Cloud providers stay off unless the user turns one on. Nothing in this list is merged until the owner reviews the stack.
+
+## Done
+
+- Phase 1: git hygiene, build, pipeline pulled out of `App.tsx`.
+- Phase 2: Ollama default for new installs, bundled pdf.js and Tailwind, settings export, Neo4j behind Advanced.
+- Phase 3: tests for line grouping and names, shared provider switch, Leaflet icons served locally.
+- Phase 4: graph library split. Local JSON is the source that opens first.
+- Review: `REVIEW.md`.
+- Bridge CORS limited to loopback. Production builds do not embed `GEMINI_API_KEY`.
+- Offline geocoding and map tiles skipped. Vault import is checked before stores are cleared.
+- Incremental document saves: only changed documents are written. A refresh still reads the full vault from IndexedDB.
+
+## Next
+
+- Low-severity cleanup from the review: safer dev-port killer, Cypher hop list, type errors.
+- Offline search across title, text, and entities.
+- Ask the vault with Ollama, answers citing the source document.
+- Accessibility on the library search and the main landmark.
+
+## Owner
+
+Rotate `NEO4J_PASSWORD` and the username from `.env.rtf`. Those values are still in old commits. Set `NEO4J_BRIDGE_API_KEY` if the bridge stays running. Do not commit a live Gemini key.

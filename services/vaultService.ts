@@ -123,6 +123,18 @@ export class VaultService {
     localStorage.setItem(`${MIRROR_PREFIX}doc_count`, docs.length.toString());
   }
 
+  /** Write changed documents and drop removed ids. Unchanged rows stay in IndexedDB. */
+  static async saveDocumentChanges(upserts: DocumentData[], deleteIds: string[], totalCount: number): Promise<void> {
+    if (deleteIds.length > 0) await this.deleteDocuments(deleteIds);
+    if (upserts.length > 0) {
+      await this.executeTransaction(STORE_DOCS, "readwrite", (tx) => {
+        const store = tx.objectStore(STORE_DOCS);
+        upserts.forEach((doc) => store.put(doc));
+      });
+    }
+    localStorage.setItem(`${MIRROR_PREFIX}doc_count`, String(totalCount));
+  }
+
   static async getAllDocuments(): Promise<DocumentData[]> {
     try {
       const docs = await this.executeTransaction(STORE_DOCS, "readonly", (tx) =>
