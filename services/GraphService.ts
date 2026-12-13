@@ -5,7 +5,7 @@
  */
 
 import { DirectedGraph } from 'graphology';
-import { collapseAliasNodes } from './graphStore/entityAliases';
+import { applyAutomaticMerges, collapseAliasNodes } from './graphStore/entityAliases';
 import type { DocumentData, ManualSignal, ForensicWiki } from '../types';
 
 export type GraphNodeAttributes = {
@@ -16,8 +16,10 @@ export type GraphNodeAttributes = {
   evidenceDocIds?: string[];
   /** Other labels collapsed into this node. */
   aliases?: string[];
-  /** Who confirmed that those aliases are the same entity. */
+  /** Who decided that those aliases are the same entity. */
   aliasSource?: 'user' | 'rule' | 'model';
+  /** 1 is a person confirming it. A rule-based comma reversal is lower. */
+  aliasConfidence?: number;
 };
 
 export type GraphEdgeAttributes = {
@@ -269,6 +271,7 @@ export function buildGraph(
   const g = graph || createGraph();
   addFromNer(g, documents, wikis);
   linkCooccurringEntities(g, documents);
+  applyAutomaticMerges(g);
   collapseAliasNodes(g);
   return serializeGraph(g);
 }

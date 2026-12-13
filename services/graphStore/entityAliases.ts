@@ -44,7 +44,7 @@ export function suggestCommaMerges(labels: string[]): MergeSuggestion[] {
       alias: label,
       canonical,
       source: 'rule',
-      reason: 'The name is the other name with the comma reversed. Confirm before merging; another person can share this shape.',
+      reason: 'The name is the other name with the comma reversed. Applied automatically. Undo if they are different people.',
     });
   }
   return suggestions;
@@ -146,7 +146,8 @@ export function collapseAliasNodes(graph: GraphInstance): void {
 type MergeUndo = {
   alias: string;
   canonical: string;
-  source: 'user';
+  source: 'user' | 'rule' | 'model';
+  confidence: number;
   survivorEvidence: string[];
   survivorAliases: string[];
   aliasNodeId: string;
@@ -168,25 +169,27 @@ function findNodeByLabel(graph: GraphInstance, label: string): string | undefine
   return found;
 }
 
-/** Remember that `alias` is the same entity as `canonical`, then collapse the graph. */
-export function recordEntityAlias(
-  serialized: SerializedGraphState | null,
-  alias: string,
-  canonical: string
-): SerializedGraphState {
-  const graph = deserializeGraph(serialized) ?? createGraph();
-  const aliasName = alias.trim();
-  const canonicalName = canonical.trim();
-  if (!aliasName || !canonicalName || normalizeEntityKey(aliasName) === normalizeEntityKey(canonicalName)) {
-    return serializeGraph(graph);
-  }
+function readRejected(graph: GraphInstance): string[] {
+  const raw = graph.getAttribute('rejectedMerges');
+  return Array.isArray(raw) ? raw.filter((item): item is string => typeof item === 'string') : [];
+}
+
+function mergePair(
+  graph: GraphInstance,
+  aliasName: string,
+  canonicalName: string,
+  source: 'user' | 'rule' | 'model',
+  confidence: number
+): void {
+  if (!aliasName || !canonicalName || normalizeEntityKey(aliasName) === normalizeEntityKey(canonicalName)) return;
   const aliasId = findNodeByLabel(graph, aliasName);
   const canonicalId = findNodeByLabel(graph, canonicalName);
   const undo: MergeUndo | null = aliasId && canonicalId && aliasId !== canonicalId
     ? {
         alias: aliasName,
         canonical: canonicalName,
-        source: 'user',
+        source,
+        confidence,
         survivorEvidence: [...(graph.getNodeAttribute(canonicalId, 'evidenceDocIds') || [])],
         survivorAliases: [...(graph.getNodeAttribute(canonicalId, 'aliases') || [])],
         aliasNodeId: aliasId,
@@ -211,8 +214,36 @@ export function recordEntityAlias(
   if (undo) graph.setAttribute('mergeUndo', [...readUndoLog(graph), undo]);
   collapseAliasNodes(graph);
   const survivor = findNodeByLabel(graph, canonicalName);
-  if (survivor) graph.setNodeAttribute(survivor, 'aliasSource', 'user');
+  if (survivor) {
+    graph.setNodeAttribute(survivor, 'aliasSource', source);
+    graph.setNodeAttribute(survivor, 'aliasConfidence', confidence);
+  }
+}
+
+/** Remember that `alias` is the same entity as `canonical`, then collapse the graph. */
+export function recordEntityAlias(
+  serialized: SerializedGraphState | null,
+  alias: string,
+  canonical: string
+): SerializedGraphState {
+  const graph = deserializeGraph(serialized) ?? createGraph();
+  mergePair(graph, alias.trim(), canonical.trim(), 'user', 1);
   return serializeGraph(graph);
+}
+
+/**
+ * Apply high-confidence comma reversals. Dissimilar names are not merged.
+ * Each merge can be undone, and an undone pair is not applied again.
+ */
+export function applyAutomaticMerges(graph: GraphInstance): void {
+  const rejected = new Set(readRejected(graph));
+  const labels = graph.nodes().map((id) => graph.getNodeAttribute(id, 'label') || id);
+  for (const suggestion of suggestCommaMerges(labels)) {
+    const key = `${normalizeEntityKey(suggestion.alias)}=>${normalizeEntityKey(suggestion.canonical)}`;
+    if (rejected.has(key)) continue;
+    if (!findNodeByLabel(graph, suggestion.alias) || !findNodeByLabel(graph, suggestion.canonical)) continue;
+    mergePair(graph, suggestion.alias, suggestion.canonical, 'rule', 0.72);
+  }
 }
 
 /** Put a user-confirmed merge back the way it was. Later edits to other nodes stay. */
@@ -230,6 +261,7 @@ export function undoEntityAlias(serialized: SerializedGraphState | null, alias: 
     graph.setNodeAttribute(survivor, 'evidenceDocIds', undo.survivorEvidence);
     graph.setNodeAttribute(survivor, 'aliases', undo.survivorAliases);
     graph.removeNodeAttribute(survivor, 'aliasSource');
+    graph.removeNodeAttribute(survivor, 'aliasConfidence');
   }
   if (!graph.hasNode(undo.aliasNodeId)) {
     graph.addNode(undo.aliasNodeId, undo.aliasAttributes);
@@ -241,5 +273,7 @@ export function undoEntityAlias(serialized: SerializedGraphState | null, alias: 
     }
   }
   graph.setAttribute('mergeUndo', log.filter((entry) => entry !== undo));
+  const rejectedKey = `${normalizeEntityKey(undo.alias)}=>${normalizeEntityKey(undo.canonical)}`;
+  graph.setAttribute('rejectedMerges', [...readRejected(graph), rejectedKey]);
   return serializeGraph(graph);
 }

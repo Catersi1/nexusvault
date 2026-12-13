@@ -16,11 +16,18 @@ export function EntityAliasForm({
   const [canonical, setCanonical] = useState('');
   const [note, setNote] = useState('');
   const [dismissed, setDismissed] = useState<string[]>([]);
+  const graph = useMemo(() => deserializeGraph(serialized), [serialized]);
   const suggestions = useMemo(() => {
-    const graph = deserializeGraph(serialized);
     const labels = graph ? graph.mapNodes((_id, attrs) => attrs.label || '') : [];
     return suggestCommaMerges(labels).filter((item) => !dismissed.includes(`${item.alias}|${item.canonical}`));
-  }, [dismissed, serialized]);
+  }, [dismissed, graph]);
+  const applied = useMemo(() => {
+    const log = graph?.getAttribute('mergeUndo');
+    if (!Array.isArray(log)) return [];
+    return log.filter((entry): entry is { alias: string; canonical: string; source?: string; confidence?: number } =>
+      !!entry && typeof entry === 'object' && typeof (entry as { alias?: string }).alias === 'string'
+    );
+  }, [graph]);
   const field = `mt-1 block p-2 rounded-lg text-xs border ${isDarkMode ? 'bg-slate-950 border-slate-700' : 'bg-white border-slate-200'}`;
 
   return (
@@ -63,11 +70,21 @@ export function EntityAliasForm({
       >
         Undo last merge
       </button>
+      {applied.length > 0 && (
+        <ul className="w-full text-xs space-y-1">
+          {applied.map((entry) => (
+            <li key={`${entry.alias}|${entry.canonical}`}>
+              {entry.source === 'user' ? 'Confirmed' : 'Applied automatically'}: {entry.alias} → {entry.canonical}
+              {typeof entry.confidence === 'number' ? ` (${Math.round(entry.confidence * 100)}%)` : ''}
+            </li>
+          ))}
+        </ul>
+      )}
       {suggestions.length > 0 && (
         <ul className="w-full text-xs space-y-1">
           {suggestions.map((item) => (
             <li key={`${item.alias}|${item.canonical}`} className="flex flex-wrap items-center gap-2">
-              <span>Suggested: {item.alias} may be {item.canonical}. Not merged.</span>
+              <span>Possible match still separate: {item.alias} and {item.canonical}.</span>
               <button
                 type="button"
                 onClick={() => {

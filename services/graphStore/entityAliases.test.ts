@@ -38,28 +38,34 @@ describe('entity aliases', () => {
     expect(suggestions[0].source).toBe('rule');
   });
 
-  it('keeps comma-reversed names apart until a person confirms the merge, and can undo it', () => {
+  it('applies a comma reversal automatically, records that a rule did it, and does not reapply after undo', () => {
     const serialized = buildGraph([
       doc('letter-1', 'Elena Vargas'),
       doc('minutes-2', 'Vargas, Elena'),
+      doc('memo-3', 'J. Smith'),
+      doc('memo-4', 'John Smith'),
+      doc('memo-5', 'Ann Lee'),
+      doc('memo-6', 'Lee, Ann Marie'),
     ], [], null);
-    const before = deserializeGraph(serialized);
-    const labels = before?.mapNodes((_id, attrs) => attrs.label) || [];
-    expect(labels.filter((label) => /vargas/i.test(label || '')).sort()).toEqual(['Elena Vargas', 'Vargas, Elena']);
-
-    const merged = recordEntityAlias(serialized, 'Vargas, Elena', 'Elena Vargas');
-    const graph = deserializeGraph(merged);
-    const mergedLabels = graph?.mapNodes((_id, attrs) => attrs.label) || [];
-    expect(mergedLabels.filter((label) => /vargas/i.test(label || ''))).toEqual(['Elena Vargas']);
+    const graph = deserializeGraph(serialized);
+    const labels = graph?.mapNodes((_id, attrs) => attrs.label) || [];
+    expect(labels.filter((label) => /vargas/i.test(label || ''))).toEqual(['Elena Vargas']);
     const elena = graph?.findNode((_id, attrs) => attrs.label === 'Elena Vargas');
     expect(graph?.getNodeAttribute(elena!, 'evidenceDocIds')?.sort()).toEqual(['letter-1', 'minutes-2']);
-    expect(graph?.getNodeAttribute(elena!, 'aliasSource')).toBe('user');
+    expect(graph?.getNodeAttribute(elena!, 'aliasSource')).toBe('rule');
+    expect(graph?.getNodeAttribute(elena!, 'aliasConfidence')).toBe(0.72);
+    expect(labels.filter((label) => /smith/i.test(label || '')).sort()).toEqual(['J. Smith', 'John Smith']);
+    expect(labels.filter((label) => /lee|ann/i.test(label || '')).sort()).toEqual(['Ann Lee', 'Lee, Ann Marie']);
 
-    const undone = deserializeGraph(undoEntityAlias(merged, 'Vargas, Elena'));
-    const restored = undone?.mapNodes((_id, attrs) => attrs.label).filter((label) => /vargas/i.test(label || '')).sort();
-    expect(restored).toEqual(['Elena Vargas', 'Vargas, Elena']);
-    const restoredElena = undone?.findNode((_id, attrs) => attrs.label === 'Elena Vargas');
-    expect(undone?.getNodeAttribute(restoredElena!, 'evidenceDocIds')).toEqual(['letter-1']);
+    const undone = undoEntityAlias(serialized, 'Vargas, Elena');
+    const restored = deserializeGraph(undone);
+    expect(restored?.mapNodes((_id, attrs) => attrs.label).filter((label) => /vargas/i.test(label || '')).sort()).toEqual(['Elena Vargas', 'Vargas, Elena']);
+    const again = buildGraph([
+      doc('letter-1', 'Elena Vargas'),
+      doc('minutes-2', 'Vargas, Elena'),
+    ], [], undone);
+    const kept = deserializeGraph(again)?.mapNodes((_id, attrs) => attrs.label).filter((label) => /vargas/i.test(label || '')).sort();
+    expect(kept).toEqual(['Elena Vargas', 'Vargas, Elena']);
   });
 
   it('records an explicit alias and folds that node into the canonical one', () => {
