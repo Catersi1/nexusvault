@@ -4,6 +4,7 @@
  */
 
 import { getEffectiveLmStudioBaseUrl } from './nexusLocalApi';
+import { parseTypedRelations } from '../pipeline/typedRelations';
 
 function getBaseUrl(): string {
   return getEffectiveLmStudioBaseUrl().replace(/\/$/, '');
@@ -292,20 +293,5 @@ ${text}
 
 JSON array of relations:`;
   const raw = await lmStudioChat(prompt, { temperature: 0.1, max_tokens: 2048 });
-  try {
-    const cleaned = raw.replace(/^[\s\S]*?\[/, '[').replace(/\][\s\S]*$/, ']');
-    const arr = JSON.parse(cleaned) as unknown[];
-    if (!Array.isArray(arr)) return [];
-    return arr
-      .filter((r): r is Record<string, unknown> => r != null && typeof r === 'object')
-      .map(r => ({
-        source: String(r.source ?? '').trim(),
-        target: String(r.target ?? '').trim(),
-        type: String(r.type ?? 'related').trim() || 'related',
-        evidence: typeof r.evidence === 'string' ? r.evidence.trim().slice(0, 300) : undefined,
-      }))
-      .filter(r => r.source.length >= 2 && r.target.length >= 2);
-  } catch {
-    return [];
-  }
+  return parseTypedRelations(raw);
 }

@@ -9,6 +9,7 @@ import { ForceGraph2D } from 'react-force-graph';
 import { DocumentData, CanvasNode, CanvasLink, CanvasViewMode, CanvasGraphType, CanvasNodeShape, ForensicWiki } from '../types';
 import { loadRegistryHidden } from '../services/registryHidden';
 import { addManualDirectedEdge, deserializeGraph, getGraphData, type SerializedGraphState } from '../services/GraphService';
+import TypedRelationsButton from './TypedRelationsButton';
 
 const GRAPH_TABS: { id: CanvasGraphType; label: string; icon: React.ReactNode }[] = [
   { id: 'forensic', label: 'Evidence Board', icon: <Database size={14} /> },
@@ -340,6 +341,12 @@ const ForensicCanvas: React.FC<Props> = ({ documents, nodes, setNodes, links, se
                   <p className="text-[8px] text-slate-500">Entities + relations from all docs</p>
                 </div>
               )}
+              <TypedRelationsButton
+                documents={documents}
+                graphSerialized={graphSerialized}
+                onGraphChange={onGraphChange}
+                isDarkMode={isDarkMode}
+              />
               <div className={`rounded-xl border p-3 space-y-2 ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-indigo-50/80 border-indigo-100'}`}>
                 <p className="text-[9px] font-black uppercase text-violet-500 tracking-widest">Manual links</p>
                 <p className="text-[8px] text-slate-500 leading-relaxed">
