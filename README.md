@@ -31,7 +31,7 @@ Forensic document intelligence platform: ingest PDFs, run OCR and local NLP, tag
 
 Optional: set `GEMINI_API_KEY` in [.env.local](.env.local) if you want to use **Gemini (cloud)** for AI features.
 
-**Neo4j bridge (Graph library / vault sync):** copy [.env.example](.env.example) to `.env` or `.env.local`, set `NEO4J_PASSWORD`, then run `npm run neo4j-bridge` (Neo4j must be running).
+The knowledge graph is stored in the local vault. Graph library → **Vault** → **Load vault graph** reads entities and links already on this machine. Neo4j is not required.
 
 ## Using a local LLM (Ollama)
 

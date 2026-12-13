@@ -77,20 +77,11 @@ npm run preview  # Serve dist/ locally (default port 4173)
 
 ---
 
-## Neo4j bridge & Graph library
+## Graph library
 
-- **Tab:** **Graph library** — spreadsheet view for **kg_extractor JSON** or **Neo4j** (via bridge).
-- **Bridge:** From the project root, with Neo4j running. Easiest: copy `.env.example` to **`.env`** or **`.env.local`**, set **`NEO4J_PASSWORD`**, then:
-  ```bash
-  npm run neo4j-bridge
-  ```
-  Or one-off: `NEO4J_PASSWORD=yourpass npm run neo4j-bridge`
-  Default HTTP: `http://127.0.0.1:4747`. **Dev or `vite preview` (port 3000):** empty or `127.0.0.1:4747` in Settings — the app calls **`/neo4j-bridge`** (Vite proxy → 4747) so the browser stays same-origin. **Neo4j connection status** persists in localStorage; **last sidebar tab** persists on reload (`nexus_active_tab`).
-- **Auto-sync:** Settings → Neo4j → enable **Automatically sync vault to Neo4j** — ~50s after you stop editing, the app pushes the vault (bridge must stay running).
+- **Tab:** **Graph library** — spreadsheet for a **kg_extractor JSON** file or the **Vault** graph stored in this app.
+- **Vault:** Graph library → **Vault** → **Load vault graph**. Entities, links, documents, and case notes come from IndexedDB. Neo4j is not required.
 - **Canvas:** Select rows → **Open on Canvas** merges those nodes and internal links into the forensic Canvas tab.
-- **Vault + RAG mirror:** **Settings → Neo4j bridge → Push vault + RAG to Neo4j** calls `POST /sync/nexus-vault` and sends documents (excerpts), Case Logic RAG text, **embedded RAG chunks** from IndexedDB (after Re-embed), wikis, manual signals, intel bits, case notes, and the serialized knowledge graph. In Neo4j: `NexusDocument`, `NexusRagEntry`, `NexusVectorChunk`, `NexusWiki`, `NexusCaseNote`, `NexusManualSignal`, `NexusInformationBit`, plus `GraphNode` / `GRAPH_REL` and `EVIDENCE_IN` / `FROM_DOCUMENT` / `SUPPORTS_DOCUMENT` links.
-- **Browse vault in app:** Graph library → Neo4j → **Refresh** uses `GET /export?vault=1` to load **Vault docs**, **Curated RAG**, **Embedding RAG**, etc.
-- **Graph-only sync:** `POST /sync` still accepts `{ nodes, links }` only.
 
 ---
 

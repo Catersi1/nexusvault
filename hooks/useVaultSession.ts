@@ -13,13 +13,6 @@ import {
 import { VaultService } from '../services/vaultService';
 import type { SerializedGraphState } from '../services/GraphService';
 import {
-  neo4jBridgeHealth,
-  neo4jBridgeSyncNexusVault,
-  resolveNeo4jBridgeUrlForFetch,
-  writeNeo4jHealthSnapshot,
-} from '../services/neo4jBridgeService';
-import { buildNexusVaultNeo4jPayload } from '../services/nexusNeo4jVaultPayload';
-import {
   getApiCallsSession,
   getMinimizeApiCalls,
   setMinimizeApiCalls as persistMinimizeApi,
@@ -172,93 +165,8 @@ export function useVaultSession() {
   }, []);
 
   const pushVaultToNeo4j = useCallback(async () => {
-    const base = resolveNeo4jBridgeUrlForFetch();
-    const payload = await buildNexusVaultNeo4jPayload(documents, ragChunks, wikis, caseLogic, graphSerialized);
-    return neo4jBridgeSyncNexusVault(base, payload);
-  }, [documents, ragChunks, wikis, caseLogic, graphSerialized]);
-
-  const neo4jAutoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const neo4jPushInFlightRef = useRef(false);
-  const neo4jHealthFailNotifiedRef = useRef(false);
-
-  useEffect(() => {
-    if (!isHydratedRef.current || !isSystemReady || bootError || uploading || !autoNeo4jSync) {
-      if (neo4jAutoTimerRef.current) {
-        clearTimeout(neo4jAutoTimerRef.current);
-        neo4jAutoTimerRef.current = null;
-      }
-      return;
-    }
-
-    if (neo4jAutoTimerRef.current) clearTimeout(neo4jAutoTimerRef.current);
-    neo4jAutoTimerRef.current = setTimeout(async () => {
-      neo4jAutoTimerRef.current = null;
-      if (!isHydratedRef.current || uploading || neo4jPushInFlightRef.current) return;
-      neo4jPushInFlightRef.current = true;
-      try {
-        const base = resolveNeo4jBridgeUrlForFetch();
-        const health = await neo4jBridgeHealth(base);
-        if (!health.ok) {
-          writeNeo4jHealthSnapshot({
-            ok: false,
-            message: health.error || 'Bridge unreachable',
-            fetchBase: base,
-            at: Date.now(),
-          });
-          if (!neo4jHealthFailNotifiedRef.current) {
-            neo4jHealthFailNotifiedRef.current = true;
-            addSystemIssue(
-              `Neo4j auto-sync: bridge unreachable (${health.error || 'unknown'}). Run: NEO4J_PASSWORD=… npm run neo4j-bridge — Using: ${base}`
-            );
-          }
-          return;
-        }
-        neo4jHealthFailNotifiedRef.current = false;
-        const payload = await buildNexusVaultNeo4jPayload(documents, ragChunks, wikis, caseLogic, graphSerialized);
-        const r = await neo4jBridgeSyncNexusVault(base, payload);
-        if (!r.ok) {
-          writeNeo4jHealthSnapshot({
-            ok: false,
-            message: r.error || 'Vault sync failed',
-            neo4jUri: health.neo4jUri,
-            fetchBase: base,
-            at: Date.now(),
-          });
-          addSystemIssue(`Neo4j auto-sync failed: ${r.error || 'unknown error'}`);
-        } else {
-          writeNeo4jHealthSnapshot({
-            ok: true,
-            message: health.neo4jUri ? `Vault synced — Neo4j ${health.neo4jUri}` : 'Vault synced — bridge OK',
-            neo4jUri: health.neo4jUri,
-            fetchBase: base,
-            at: Date.now(),
-          });
-        }
-      } catch (e) {
-        addSystemIssue(`Neo4j auto-sync error: ${e instanceof Error ? e.message : String(e)}`);
-      } finally {
-        neo4jPushInFlightRef.current = false;
-      }
-    }, 50_000);
-
-    return () => {
-      if (neo4jAutoTimerRef.current) {
-        clearTimeout(neo4jAutoTimerRef.current);
-        neo4jAutoTimerRef.current = null;
-      }
-    };
-  }, [
-    autoNeo4jSync,
-    isSystemReady,
-    bootError,
-    uploading,
-    documents,
-    ragChunks,
-    wikis,
-    caseLogic,
-    graphSerialized,
-    addSystemIssue,
-  ]);
+    return { ok: false as const, error: 'The graph is stored in this vault. A Neo4j server is not used.' };
+  }, []);
 
   const checkKeyStatus = useCallback(async () => {
     try {
