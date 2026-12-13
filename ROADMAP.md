@@ -13,10 +13,10 @@ Local-first investigator. Cloud providers stay off unless the user turns one on.
 - Offline geocoding and map tiles skipped. Vault import is checked before stores are cleared.
 - Incremental document saves: only changed documents are written. A refresh still reads the full vault from IndexedDB.
 - Dev-port scripts kill Node, npm, or Vite only. Path queries use a fixed hop list. `tsc --noEmit` is clean. Unused library callbacks are gone.
+- Library search matches extracted text and entity names, still offline. Vault numbers such as `#42` still open that row.
 
 ## Next
 
-- Offline search across title, text, and entities.
 - Ask the vault with Ollama, answers citing the source document.
 - Accessibility on the library search and the main landmark.
 
