@@ -14,7 +14,7 @@ function entityType(value: string): Entity['type'] {
 /** Turn one sample file into a vault document using the offline extractor. */
 export function documentFromSample(filename: string, text: string): DocumentData {
   const analysis = GeminiService.performLocalNer(filename, text);
-  const bytes = Buffer.byteLength(text);
+  const bytes = new TextEncoder().encode(text).length;
   const sizeMb = Math.max(0.01, bytes / (1024 * 1024));
   return {
     id: `sample-${filename.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`,
