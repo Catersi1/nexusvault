@@ -195,8 +195,7 @@ export class GeminiService {
       { re: /\b(\d{1,2}\/\d{1,2}\/\d{2,4})\b[:\s\-–—]*([^.\n]{5,200})/g, norm: (d) => d },
       { re: /\b((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4})\b[:\s\-–—]*([^.\n]{5,200})/gi, norm: (d) => d.trim() },
       { re: /\b(\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4})\b[:\s\-–—]*([^.\n]{5,200})/gi, norm: (d) => d.trim() },
-      { re: /\b(\d{4})\b[:\s\-–—]+([^.\n]{8,200})/g, norm: (d) => `${d}-01-01` },
-      { re: /\b(Q[1-4]\s*\d{4})\b[:\s\-–—]*([^.\n]{8,200})/gi, norm: (d) => { const parts = d.trim().split(/\s+/); const y = parts[1] ?? ''; const q = (parts[0] ?? '').toUpperCase().slice(0, 2); return q === 'Q1' ? `${y}-01-01` : q === 'Q2' ? `${y}-04-01` : q === 'Q3' ? `${y}-07-01` : q === 'Q4' ? `${y}-10-01` : `${y}-01-01`; } },
+      { re: /\b(Q[1-4]\s*\d{4})\b[:\s\-–—]*([^.\n]{8,200})/gi, norm: (d) => d.trim() },
     ];
     const seen = new Set<string>();
     let m: RegExpExecArray | null;
