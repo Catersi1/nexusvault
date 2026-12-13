@@ -17,10 +17,12 @@ Local-first investigator. Cloud providers stay off unless the user turns one on.
 - Case Logic can ask Ollama a question over vault text. The answer cites source documents. Other providers are not called.
 - Case Logic can download a markdown investigation report. The file is built on this machine and does not include PDF bytes.
 - Skip link, labeled library search, section navigation, and a focusable main landmark.
+- Local graph build keeps people and organizations from processed documents, records every source document on the node, and links entities that appear in the same document. No network call.
 
 ## Next
 
-- Lock local graph extraction with a test: people and organizations from a processed document become graph nodes, with the source document id on the node.
+- Reader form labels and keyboard access on the document stage.
+- Typed relationships (for example “employed by”) from Ollama, only when the user runs that step.
 
 ## Owner
 

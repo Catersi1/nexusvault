@@ -104,7 +104,15 @@ export function addFromNer(
     (doc.entities || []).forEach(e => {
       const id = nodeId(e.name);
       if (!id || id.length < 2) return;
-      if (seen.has(id)) return;
+      if (seen.has(id)) {
+        if (graph.hasNode(id)) {
+          const attrs = graph.getNodeAttributes(id);
+          const docIds = new Set(attrs.evidenceDocIds || []);
+          docIds.add(doc.id);
+          graph.setNodeAttribute(id, 'evidenceDocIds', Array.from(docIds));
+        }
+        return;
+      }
       seen.add(id);
       if (!graph.hasNode(id)) {
         graph.addNode(id, {
@@ -220,6 +228,24 @@ export function getGraphData(graph: GraphInstance | null): { nodes: Array<{ id: 
 }
 
 /** Build graph from current documents + wikis, optionally merging into existing graph. */
+/** Link entities that appear in the same document. This stays on the machine. */
+export function linkCooccurringEntities(graph: GraphInstance, documents: DocumentData[]): void {
+  documents.forEach((doc) => {
+    const ids = [...new Set((doc.entities || []).map((entity) => nodeId(entity.name)))]
+      .filter((id) => id.length >= 2 && graph.hasNode(id))
+      .slice(0, 8);
+    for (let i = 0; i < ids.length; i++) {
+      for (let j = i + 1; j < ids.length; j++) {
+        if (graph.hasDirectedEdge(ids[i], ids[j])) continue;
+        graph.addDirectedEdge(ids[i], ids[j], {
+          type: 'mentioned with',
+          evidenceDocIds: [doc.id],
+        });
+      }
+    }
+  });
+}
+
 export function buildGraph(
   documents: DocumentData[],
   wikis: ForensicWiki[],
@@ -228,5 +254,6 @@ export function buildGraph(
   const graph = existingSerialized ? deserializeGraph(existingSerialized) : null;
   const g = graph || createGraph();
   addFromNer(g, documents, wikis);
+  linkCooccurringEntities(g, documents);
   return serializeGraph(g);
 }
