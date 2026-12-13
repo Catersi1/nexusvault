@@ -259,6 +259,11 @@ const AppShell: React.FC<Props> = ({ session, pipeline }) => {
               isDarkMode={isDarkMode}
               onImportToCanvas={importKgLibraryToCanvas}
               onOpenSettings={() => setActiveTab(ProjectTab.SETTINGS)}
+              documents={documents}
+              wikis={wikis}
+              ragChunks={ragChunks}
+              caseLogic={caseLogic}
+              graphSerialized={graphSerialized}
             />
           )}
           {activeTab === ProjectTab.LIBRARY && (

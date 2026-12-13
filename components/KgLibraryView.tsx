@@ -1,11 +1,9 @@
 /**
  * Graph library: spreadsheet of the local JSON graph.
- * kg_extractor can write that JSON. Neo4j tables render only when Advanced is on.
+ * kg_extractor can write that JSON. The vault source reads the local graph store.
  */
 import React from 'react';
-import { Search, FileJson, Trash2, RefreshCw, Database, LayoutGrid, ExternalLink } from 'lucide-react';
-import { getNeo4jBridgeUrl } from '../services/neo4jBridgeService';
-import { isAdvancedGraphEnabled } from '../services/advancedGraph';
+import { FileJson, Trash2, RefreshCw, Database, LayoutGrid } from 'lucide-react';
 import { useKgLibrary } from '../hooks/useKgLibrary';
 import { KgGraphTables } from './kg/KgGraphTables';
 import { KgVaultTables } from './kg/KgVaultTables';
@@ -15,12 +13,16 @@ export default function KgLibraryView(props: {
   isDarkMode: boolean;
   onImportToCanvas?: (payload: import('./kg/kgLibraryModel').KgLibraryCanvasPayload) => void;
   onOpenSettings?: () => void;
+  documents?: import('../types').DocumentData[];
+  wikis?: import('../types').ForensicWiki[];
+  ragChunks?: import('../types').RagChunk[];
+  caseLogic?: import('../types').CaseLogic | null;
+  graphSerialized?: import('../services/GraphService').SerializedGraphState | null;
 }) {
   const kg = useKgLibrary(props);
   const {
     isDarkMode,
     onImportToCanvas,
-    onOpenSettings,
     dataSource,
     setDataSource,
     fileGraph,
@@ -55,7 +57,7 @@ export default function KgLibraryView(props: {
     saveNeo4jToStorage,
     handleFileLoad,
     clearCurrentSource,
-    refreshFromNeo4j,
+    refreshFromVault,
     filteredNodes,
     filteredRels,
     qv,
@@ -106,7 +108,6 @@ export default function KgLibraryView(props: {
           >
             JSON file
           </button>
-          {isAdvancedGraphEnabled() && (
           <button
             type="button"
             onClick={() => setDataSource('neo4j')}
@@ -119,9 +120,8 @@ export default function KgLibraryView(props: {
             }`}
           >
             <Database size={14} />
-            Neo4j
+            Vault
           </button>
-          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {dataSource === 'file' && (
@@ -148,23 +148,13 @@ export default function KgLibraryView(props: {
             <>
               <button
                 type="button"
-                onClick={() => refreshFromNeo4j()}
+                onClick={() => refreshFromVault()}
                 disabled={neo4jLoading}
                 className={`flex items-center gap-2 px-4 py-2 rounded-lg border ${card} text-sm font-medium transition-colors disabled:opacity-50`}
               >
                 <RefreshCw size={16} className={neo4jLoading ? 'animate-spin' : ''} />
-                {neo4jLoading ? 'Loading…' : 'Refresh from Neo4j'}
+                {neo4jLoading ? 'Loading…' : 'Load vault graph'}
               </button>
-              {onOpenSettings && (
-                <button
-                  type="button"
-                  onClick={onOpenSettings}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-lg border ${card} text-sm font-medium transition-colors`}
-                >
-                  <ExternalLink size={16} />
-                  Bridge settings
-                </button>
-              )}
               <button
                 type="button"
                 onClick={clearCurrentSource}
@@ -200,7 +190,7 @@ export default function KgLibraryView(props: {
         >
           <p className="font-bold mb-1">No JSON graph loaded</p>
           <p className="text-xs opacity-90">
-            Use <strong>Load JSON</strong> for a kg_extractor export. A bundled <code>kg_graph.json</code> loads here automatically when the library is empty. Neo4j is under Settings → Advanced.
+            Use <strong>Load JSON</strong> for a kg_extractor export. A bundled <code>kg_graph.json</code> loads here automatically when the library is empty. <strong>Vault</strong> reads the graph stored in this app.
           </p>
         </div>
       )}
@@ -209,15 +199,15 @@ export default function KgLibraryView(props: {
         <div
           className={`flex-shrink-0 px-4 py-2 text-xs border-b border-slate-700/30 ${isDarkMode ? 'bg-slate-800/40 text-slate-400' : 'bg-slate-100 text-slate-600'}`}
         >
-          Bridge: <code className="font-mono">{getNeo4jBridgeUrl()}</code>
+          Local graph store. No database server.
           {neo4jError && <span className="ml-3 text-rose-500 font-medium">— {neo4jError}</span>}
           {!neo4jGraph && !neo4jVault && !neo4jLoading && !neo4jError && (
-            <span className="ml-3">Click “Refresh from Neo4j” after starting the bridge and syncing data.</span>
+            <span className="ml-3">Click “Load vault graph” to read entities, links, notes, and documents from this vault.</span>
           )}
           {neo4jVault &&
             Object.values(neo4jVault).some((arr) => Array.isArray(arr) && arr.length > 0) && (
               <span className="ml-3 block sm:inline">
-                Vault tables loaded — use Settings → <strong>Push vault + RAG to Neo4j</strong> to refresh mirrored app data.
+                Loaded from this vault.
               </span>
             )}
         </div>
