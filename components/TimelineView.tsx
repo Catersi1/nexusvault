@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import { DocumentData, TimelineEvent } from '../types';
 import { filterTimelineEvents } from '../utils/timelineSearch';
+import { compareTimelineDates } from '../utils/timelineDates';
 import { FileText, Calendar, Plus, Info, Check, X as CloseIcon, MapPin, Pencil } from 'lucide-react';
 
 interface Props {
@@ -25,7 +26,7 @@ const TimelineView: React.FC<Props> = ({ documents, onUpdateDoc, isDarkMode }) =
       (doc.timeline ?? []).map(e => ({ ...e, docId: doc.id, docTitle: doc.title }))
     ),
     ...manualEvents.map(e => ({ ...e }))
-  ].sort((a, b) => (new Date(a.date).getTime() || 0) - (new Date(b.date).getTime() || 0));
+  ].sort((a, b) => compareTimelineDates(a.date, b.date));
 
   const visibleEvents = filterTimelineEvents(allEvents, timelineQuery);
 
