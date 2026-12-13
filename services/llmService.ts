@@ -67,6 +67,12 @@ Extract structured information from the document text. Output ONLY valid JSON, n
 }
 Populate arrays and objects from the document. Use empty array or omit if no data. Be concise and complete.`;
 
+declare global {
+  interface Navigator {
+    gpu?: { requestAdapter(): Promise<unknown> };
+  }
+}
+
 let enginePromise: Promise<unknown> | null = null;
 let engineInstance: unknown = null;
 
@@ -115,7 +121,7 @@ async function getEngine(onProgress?: (report: InitProgressReport) => void): Pro
     const engine = await webllm.CreateMLCEngine(modelToLoad, {
       initProgressCallback,
       logLevel: 'WARN',
-      appConfig: appConfig as Record<string, unknown>,
+      appConfig: appConfig as import('@mlc-ai/web-llm').AppConfig,
     }, { context_window_size: 4096 });
     engineInstance = engine;
     return engine;
@@ -124,7 +130,7 @@ async function getEngine(onProgress?: (report: InitProgressReport) => void): Pro
   return enginePromise;
 }
 
-function getCustomAppConfig(base: string): Record<string, unknown> {
+function getCustomAppConfig(base: string) {
   const modelUrl = base.startsWith('http') ? base : `${window.location.origin}${base.startsWith('/') ? '' : '/'}${base}`.replace(/\/?$/, '/');
   const modelId = base.split('/').filter(Boolean).pop() || ABLITERATED_MODEL_ID;
   return {

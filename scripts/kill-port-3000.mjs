@@ -1,31 +1,9 @@
 #!/usr/bin/env node
 /**
- * Kill any process listening on port 3000 so the dev server can bind to the
- * original address. Keeps a single instance on http://localhost:3000.
+ * Kill a Node, npm, or Vite process listening on port 3000 so the dev server
+ * can bind. Other programs on that port are left running.
  */
-import { execSync } from 'child_process';
-import { platform } from 'os';
+import { killAppDevListeners } from './killDevPort.mjs';
 
-const port = 3000;
-
-try {
-  if (platform() === 'win32') {
-    const out = execSync(`netstat -ano | findstr :${port}`, { encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] });
-    const lines = out.trim().split(/\r?\n/).filter((l) => l.includes('LISTENING'));
-    const pids = new Set();
-    for (const line of lines) {
-      const m = line.trim().split(/\s+/).pop();
-      if (m && /^\d+$/.test(m)) pids.add(m);
-    }
-    for (const pid of pids) {
-      try {
-        execSync(`taskkill /PID ${pid} /F`, { stdio: 'ignore' });
-      } catch (_) {}
-    }
-  } else {
-    execSync(`lsof -ti :${port} | xargs kill -9 2>/dev/null || true`, { stdio: 'inherit' });
-  }
-} catch (_) {
-  // No process on port or already dead
-}
+killAppDevListeners(3000);
 process.exit(0);

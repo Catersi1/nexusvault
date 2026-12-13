@@ -121,7 +121,7 @@ const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkM
       setWikis(prev => prev.filter(w => w.id !== wiki.id));
       if (selectedWikiId === wiki.id) setSelectedWikiId(null);
     }
-    const next = new Set(registryHidden);
+    const next = new Set<string>(registryHidden);
     next.add(name);
     setRegistryHidden(next);
     saveRegistryHidden(next);

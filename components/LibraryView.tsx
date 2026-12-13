@@ -87,13 +87,8 @@ interface Props {
   onFolderUpload: () => void;
   onRestore: () => void;
   onExport: () => void;
-  onExportCSV: () => void;
   onImport: () => void;
   onUpdateDoc: (doc: DocumentData) => void;
-  onInitialize: (docId: string) => void;
-  onDeepScan: (doc: DocumentData) => void;
-  onNeuralLink?: (doc: DocumentData) => void;
-  onRunAiScan?: (doc: DocumentData) => void;
   onFullPipeline?: (doc: DocumentData) => void;
   onBatchProcess: () => void;
   uploading: boolean;
@@ -406,7 +401,7 @@ doc, vaultNumber, onSelect, onFullPipeline, onUpdateDoc, nlpRunningDocId, runAiR
 });
 
 const LibraryView: React.FC<Props> = ({ 
-  documents, onSelect, onUpload, onFolderUpload, onRestore, onExport, onImport, onInitialize, onDeepScan, onNeuralLink, onRunAiScan, onFullPipeline, onBatchProcess, onUpdateDoc, uploading, nlpRunningDocId, runAiRunningDocId, runAiProgress, isDarkMode, libraryScrollTopRef
+  documents, onSelect, onUpload, onFolderUpload, onRestore, onExport, onImport, onFullPipeline, onBatchProcess, onUpdateDoc, uploading, nlpRunningDocId, runAiRunningDocId, runAiProgress, isDarkMode, libraryScrollTopRef
 }) => {
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);

@@ -13,6 +13,7 @@ import express from 'express';
 import cors from 'cors';
 import neo4j from 'neo4j-driver';
 import { isAllowedBridgeOrigin } from './bridgeCors.mjs';
+import { pathQueryForHops } from './pathQuery.mjs';
 
 // Project root when started via `npm run neo4j-bridge` (cwd = package root)
 dotenv.config();
@@ -501,23 +502,11 @@ app.post('/query/neighbors', requireApiKey, async (req, res) => {
 app.post('/query/path', requireApiKey, async (req, res) => {
   const from = String(req.body?.from || '').trim();
   const to = String(req.body?.to || '').trim();
-  const maxHops = Math.min(15, Math.max(1, Number(req.body?.maxHops) || 8));
   if (!from || !to) return res.status(400).json({ error: 'from and to required' });
 
   const session = driver.session();
   try {
-    const result = await session.run(
-      `
-      MATCH (a:GraphNode), (b:GraphNode)
-      WHERE toLower(a.name) CONTAINS toLower($from) AND toLower(b.name) CONTAINS toLower($to) AND a <> b
-      WITH a, b LIMIT 12
-      MATCH p = shortestPath((a)-[:GRAPH_REL*..${maxHops}]-(b))
-      RETURN [x IN nodes(p) | {id: x.graphId, name: x.name, type: x.entityType}] AS nodePath,
-             length(p) AS hops
-      LIMIT 5
-      `,
-      { from, to }
-    );
+    const result = await session.run(pathQueryForHops(req.body?.maxHops), { from, to });
     const toNum = (v) => {
       if (v == null) return 0;
       if (typeof v === 'number') return v;
