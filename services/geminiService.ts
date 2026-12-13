@@ -101,6 +101,14 @@ export class GeminiService {
       if (name.length >= 4 && !isStop(name.split(/\s+/)[0])) entitySet.set(name, 'Person');
     }
 
+    // 1b) "Vargas, Elena" — both sides are a single capitalized name, not "Foundation, Inc".
+    const commaName = /\b([A-Z][a-z]{1,40}),\s+([A-Z][a-z]{1,40})(?=[.\s,]|$)/g;
+    while ((m = commaName.exec(text)) !== null) {
+      if (/^(inc|corp|ltd|llc|co)$/i.test(m[2])) continue;
+      const name = normalize(`${m[1]}, ${m[2]}`);
+      if (name.length >= 4 && !entitySet.has(name)) entitySet.set(name, 'Person');
+    }
+
     // 2) Capitalized runs (2–5 words), prefer longer runs first for disambiguation
     const capRun = /(?:^|[.\t (])([A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+){1,4})(?=[.\s,)\]]|$)/gm;
     const orgSuffix = /\b(Inc\.?|Corp\.?|Ltd\.?|LLC|L\.?L\.?C\.?|Co\.?|Company|Group|Association|Foundation|Institute|Council|Committee|Department|Agency|Corporation|Bureau|Authority|Administration|Office|Division)\s*$/i;

@@ -28,6 +28,7 @@ Local-first investigator. Cloud providers stay off unless the user turns one on.
 - A co-occurrence link is added only when both names appear near each other in the document text. The edge stores that exact slice, and it is marked as a rule. A model link is marked as a model suggestion that was applied.
 - A cited answer must name a real document id. A quotation has to appear in that document's excerpt. Otherwise the answer says the vault does not contain the cited passage. A passage shown for an entity is an exact slice of the source text.
 - Timeline days are calendar dates. `2024-03-12` stays March 12 with no timezone shift. `03/04/2024` and a bare year are ambiguous and are not stored as January 1 or sorted as one guessed day.
+- The three sample texts in `public/samples` are parsed by the offline pipeline in tests. A dev server with an empty vault loads them on boot.
 - Graph library can filter entities by type and list the links around one name.
 - Focusing a name shows the passage in each document that mentions that name or an alias.
 - The same focus lists signals and timeline rows for that name across the vault.

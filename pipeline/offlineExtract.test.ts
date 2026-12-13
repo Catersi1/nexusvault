@@ -37,6 +37,9 @@ describe('local author and entity extraction', () => {
     expect(names).toContain('Elena Vargas');
     expect(names).toContain('John Smith');
     expect(names).toContain('Harbor Foundation');
+    const comma = GeminiService.extractPeopleAndOrgs('Vargas, Elena signed the minutes. Harbor Foundation, Inc published the report.');
+    expect(comma.map((entity) => entity.name)).toContain('Vargas, Elena');
+    expect(comma.map((entity) => entity.name)).not.toContain('Foundation, Inc');
     expect(names).not.toContain('Harbor Foundation Dr');
     expect(analysis.locations.map((location) => location.name)).not.toContain('Harbor Foundation');
   });

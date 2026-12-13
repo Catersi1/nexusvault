@@ -21,6 +21,7 @@ import { recoverStaleProcessingDoc } from '../pipeline/normalizeDocument';
 import { migrateLlmProviderDefault } from '../services/ollamaService';
 import { planDocumentSync, signatureMap } from '../services/documentSync';
 import { migrateVaultGraph } from '../services/graphStore/migrateVaultGraph';
+import { fetchBundledSamples } from '../services/graphStore/sampleCorpus';
 import type { KgLibraryCanvasPayload } from '../components/KgLibraryView';
 
 /**
@@ -253,6 +254,17 @@ export function useVaultSession() {
           await VaultService.saveDocumentsBatch(docsToUse);
         }
         localStorage.setItem('nexus_vault_mirror_doc_count', docsToUse.length.toString());
+      }
+      if (docsToUse.length === 0 && import.meta.env.DEV) {
+        try {
+          const samples = await fetchBundledSamples();
+          if (samples.length > 0) {
+            docsToUse = samples;
+            await VaultService.saveDocumentsBatch(samples);
+          }
+        } catch {
+          // Sample files are optional. An empty vault still opens.
+        }
       }
       if (docsToUse.length > 0) setDocuments(docsToUse);
       if (cachedLogic) setCaseLogic(cachedLogic);
