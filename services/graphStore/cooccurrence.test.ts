@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DocumentData } from '../../types';
 import { buildGraph, deserializeGraph } from '../GraphService';
+import { createLocalGraphStore } from './localGraphStore';
 import { cooccurrenceSpan, indexOfWholeName } from './cooccurrence';
 
 function doc(text: string, names: string[]): DocumentData {
@@ -54,5 +55,8 @@ describe('cooccurrenceSpan', () => {
     expect(attrs?.source).toBe('rule');
     expect(attrs?.evidence).toContain('Elena Vargas and John Smith');
     expect(text.includes(attrs?.evidence || 'missing')).toBe(true);
+    const snapshot = createLocalGraphStore(buildGraph([doc(text, ['Elena Vargas', 'John Smith'])], [], null)).snapshot();
+    expect(snapshot.edges[0]).toMatchObject({ provenance: 'rule', confidence: 0.6 });
+    expect(text.includes(snapshot.edges[0].evidence || '')).toBe(true);
   });
 });

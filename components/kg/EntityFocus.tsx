@@ -57,6 +57,11 @@ export function EntityFocus({
           </button>
         ))}
       </div>
+      {selected?.aliasSource && (
+        <p className="text-xs text-slate-400">
+          Alias {selected.aliasSource}{typeof selected.aliasConfidence === 'number' ? `, ${Math.round(selected.aliasConfidence * 100)}%` : ''}: {(selected.aliases || []).join(', ')}
+        </p>
+      )}
       {selected && (
         <ul className="text-xs space-y-1">
           {neighbors.length === 0 && <li>No links from {selected.label}.</li>}
@@ -65,6 +70,9 @@ export function EntityFocus({
             return (
               <li key={`${edge.source}-${edge.target}-${edge.type}`}>
                 {byId.get(otherId) || otherId} — {edge.type}
+                {edge.provenance ? ` · ${edge.provenance}` : ''}
+                {typeof edge.confidence === 'number' ? ` ${Math.round(edge.confidence * 100)}%` : ''}
+                {edge.evidence ? <span className="block text-slate-400">“{edge.evidence}”</span> : null}
               </li>
             );
           })}
