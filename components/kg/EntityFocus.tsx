@@ -1,16 +1,20 @@
 import React, { useMemo, useState } from 'react';
+import type { DocumentData } from '../../types';
 import type { SerializedGraphState } from '../../services/GraphService';
 import { createLocalGraphStore } from '../../services/graphStore/localGraphStore';
 import { filterGraphNodes } from '../../services/graphStore/filterGraphNodes';
+import { evidencePassages } from '../../services/graphStore/evidencePassages';
 
 const TYPES = ['All', 'Person', 'Org', 'Gov', 'Other', 'Wiki'];
 
 /** Filter the local graph and list the links around one entity. */
 export function EntityFocus({
   serialized,
+  documents = [],
   isDarkMode,
 }: {
   serialized: SerializedGraphState | null;
+  documents?: DocumentData[];
   isDarkMode: boolean;
 }) {
   const [query, setQuery] = useState('');
@@ -20,6 +24,7 @@ export function EntityFocus({
   const matches = filterGraphNodes(store.snapshot().nodes, query, type).slice(0, 12);
   const selected = matches.find((node) => node.id === selectedId) || store.snapshot().nodes.find((node) => node.id === selectedId);
   const neighbors = selected ? store.neighbors(selected.id) : [];
+  const passages = selected ? evidencePassages(documents, selected.label, selected.aliases) : [];
   const byId = new Map(store.snapshot().nodes.map((node) => [node.id, node.label]));
   const field = `p-2 rounded-lg text-xs border ${isDarkMode ? 'bg-slate-950 border-slate-700' : 'bg-white border-slate-200'}`;
 
@@ -61,6 +66,16 @@ export function EntityFocus({
               </li>
             );
           })}
+        </ul>
+      )}
+      {selected && passages.length > 0 && (
+        <ul className="text-xs space-y-1">
+          {passages.map((passage) => (
+            <li key={passage.docId}>
+              <span className="font-bold">{passage.title}: </span>
+              {passage.passage}
+            </li>
+          ))}
         </ul>
       )}
     </div>

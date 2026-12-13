@@ -223,7 +223,7 @@ export default function KgLibraryView(props: {
                 isDarkMode={isDarkMode}
               />
             </div>
-            <EntityFocus serialized={props.graphSerialized ?? null} isDarkMode={isDarkMode} />
+            <EntityFocus serialized={props.graphSerialized ?? null} documents={props.documents} isDarkMode={isDarkMode} />
           </div>
         </div>
       )}

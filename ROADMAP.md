@@ -26,10 +26,11 @@ Local-first investigator. Cloud providers stay off unless the user turns one on.
 - Graph library can find a short path between two names in that local graph.
 - Comma-reversed people collapse into one node. An explicit alias can be saved on the local graph.
 - Graph library can filter entities by type and list the links around one name.
+- Focusing a name shows the passage in each document that mentions that name or an alias.
 
 ## Next
 
-- Show the document passage behind a graph link.
+- A cross-document profile for one entity: documents, signals, and timeline rows.
 - Keep scanning reader and canvas icon buttons for missing names.
 - If a vault is slow with hundreds of documents, virtualize the library list.
 
