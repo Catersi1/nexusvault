@@ -12,6 +12,7 @@ import dotenv from 'dotenv';
 import express from 'express';
 import cors from 'cors';
 import neo4j from 'neo4j-driver';
+import { isAllowedBridgeOrigin } from './bridgeCors.mjs';
 
 // Project root when started via `npm run neo4j-bridge` (cwd = package root)
 dotenv.config();
@@ -47,7 +48,12 @@ function requireApiKey(req, res, next) {
 }
 
 const app = express();
-app.use(cors({ origin: true }));
+app.use(cors({
+  origin(origin, callback) {
+    if (isAllowedBridgeOrigin(origin)) callback(null, true);
+    else callback(null, false);
+  },
+}));
 app.use(express.json({ limit: '50mb' }));
 
 function batchArray(arr, size) {
