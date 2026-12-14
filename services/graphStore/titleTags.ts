@@ -51,6 +51,39 @@ function findPhrase(text: string, phrase: string): number[] {
   return hits;
 }
 
+/** Title, then an optional colon or comma, then the person's full name. */
+function findTitleBeforeName(text: string, title: string, person: string): number[] {
+  const source = text.toLowerCase();
+  const titleNeedle = title.trim().toLowerCase();
+  const personNeedle = person.trim().toLowerCase();
+  if (titleNeedle.length < 3 || personNeedle.length < 3) return [];
+  const hits: number[] = [];
+  let from = 0;
+  while (from < source.length) {
+    const index = source.indexOf(titleNeedle, from);
+    if (index < 0) break;
+    const before = index === 0 ? '' : source[index - 1];
+    let cursor = index + titleNeedle.length;
+    if (!boundary(before)) {
+      from = cursor;
+      continue;
+    }
+    if (source[cursor] === ':' || source[cursor] === ',') cursor += 1;
+    if (source[cursor] !== ' ' && source[cursor] !== '\n') {
+      from = index + titleNeedle.length;
+      continue;
+    }
+    while (source[cursor] === ' ' || source[cursor] === '\n') cursor += 1;
+    if (!source.startsWith(personNeedle, cursor) || !boundary(source[cursor + personNeedle.length] || '')) {
+      from = index + titleNeedle.length;
+      continue;
+    }
+    hits.push(index);
+    from = cursor + personNeedle.length;
+  }
+  return hits;
+}
+
 function sentenceAt(text: string, index: number): { start: number; end: number; evidence: string } {
   let start = 0;
   for (let i = index; i >= 0; i -= 1) {
@@ -93,7 +126,7 @@ export function detectTitleMentions(text: string, people: string[], titles: stri
   for (const person of names) {
     for (const title of lexicon) {
       const display = title.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
-      const before = findPhrase(text, `${title} ${person}`);
+      const before = findTitleBeforeName(text, title, person);
       const after = findPhrase(text, `${person}, ${title}`);
       for (const index of before) {
         const span = sentenceAt(text, index);

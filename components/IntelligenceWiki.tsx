@@ -5,6 +5,7 @@ import { ForensicWiki, DocumentData, StanceType, ForensicRelationship, Political
 import type { SerializedGraphState } from '../services/GraphService';
 import { TitleTagEditor } from './TitleTagEditor';
 import { WikiProfileBrowser } from './WikiProfileBrowser';
+import { Level2Review } from './Level2Review';
 import { readTitleTags } from '../services/graphStore/titleTags';
 import { GeminiService } from '../services/geminiService';
 import { getLLMProvider, getOllamaModel, generateForensicWikiOllama } from '../services/ollamaService';
@@ -26,6 +27,7 @@ interface Props {
   minimizeApiCalls?: boolean;
   graphSerialized?: SerializedGraphState | null;
   onGraphChange?: (graph: SerializedGraphState) => void;
+  onOpenDocument?: (docId: string) => void;
 }
 
 const STANCE_COLORS: Record<StanceType, string> = {
@@ -35,7 +37,7 @@ const STANCE_COLORS: Record<StanceType, string> = {
   'Neutral': 'text-slate-500 bg-slate-500/10 border-slate-500/20'
 };
 
-const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkMode, ragEnabled = false, maxRagChunks = 8, minimizeApiCalls = false, graphSerialized = null, onGraphChange }) => {
+const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkMode, ragEnabled = false, maxRagChunks = 8, minimizeApiCalls = false, graphSerialized = null, onGraphChange, onOpenDocument }) => {
   const [isGenerating, setIsGenerating] = useState<string | null>(null);
   const [isSearchingImages, setIsSearchingImages] = useState(false);
   const [selectedWikiId, setSelectedWikiId] = useState<string | null>(null);
@@ -43,6 +45,7 @@ const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkM
   const [showManualForm, setShowManualForm] = useState(false);
   const [manualName, setManualName] = useState('');
   const [registryHidden, setRegistryHidden] = useState<Set<string>>(loadRegistryHidden);
+  const [reviewPerson, setReviewPerson] = useState<string | null>(null);
 
   const [relTarget, setRelTarget] = useState('');
   const [relType, setRelType] = useState<StanceType>('Neutral');
@@ -218,6 +221,7 @@ const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkM
                if (wiki) setSelectedWikiId(wiki.id);
                else addToWikiAsBlankProfile(name);
              }}
+             onReview={setReviewPerson}
            />
 
            <div className="relative">
@@ -279,6 +283,20 @@ const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkM
       </aside>
 
       <main className="flex-1 overflow-y-auto scrollbar-hide pb-40">
+        {reviewPerson && (
+          <div className="max-w-4xl mx-auto p-6 md:p-12 pb-0">
+            <Level2Review
+              person={reviewPerson}
+              documents={documents}
+              serialized={graphSerialized}
+              relationships={wikis.find((wiki) => wiki.name === reviewPerson)?.relationships || []}
+              isDarkMode={isDarkMode}
+              onGraphChange={onGraphChange}
+              onJump={onOpenDocument}
+              onClose={() => setReviewPerson(null)}
+            />
+          </div>
+        )}
         {selectedWiki ? (
           <div className="max-w-4xl mx-auto p-6 md:p-12 space-y-10 animate-in fade-in duration-500">
              <header className="flex flex-col md:flex-row items-center gap-8 md:gap-12 border-b pb-10">
@@ -299,6 +317,7 @@ const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkM
                       <button onClick={handleFindImage} disabled={isSearchingImages} className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-[9px] font-black uppercase flex items-center gap-2 shadow-lg">
                         {isSearchingImages ? <RefreshCw size={12} className="animate-spin" /> : <Search size={12} />} Find Photo
                       </button>
+                      <button type="button" onClick={() => setReviewPerson(selectedWiki.name)} className="px-4 py-2 bg-indigo-500/10 text-indigo-500 rounded-xl text-[9px] font-black uppercase border border-indigo-500/20">Level-2 review</button>
                       <button onClick={() => deleteWiki(selectedWiki.id)} className="px-4 py-2 bg-rose-500/10 text-rose-500 rounded-xl text-[9px] font-black uppercase border border-rose-500/20"><Trash2 size={12} /></button>
                    </div>
                 </div>

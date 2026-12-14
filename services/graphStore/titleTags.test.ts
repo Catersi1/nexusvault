@@ -42,6 +42,16 @@ describe('detectTitleMentions', () => {
     expect(hits.find((hit) => hit.person === 'John Smith')?.title).not.toBe('President');
   });
 
+  it('accepts a colon between the title and that person only', () => {
+    const text = 'Author: Elena Vargas\nPublisher: Harbor Foundation\nJohn Smith reviewed the ledger.';
+    const hits = detectTitleMentions(text, ['Elena Vargas', 'John Smith', 'Harbor Foundation'], ['author', 'publisher']);
+    expect(hits.map((hit) => `${hit.title}:${hit.person}`).sort()).toEqual([
+      'Author:Elena Vargas',
+      'Publisher:Harbor Foundation',
+    ]);
+    expect(hits.some((hit) => hit.person === 'John Smith')).toBe(false);
+  });
+
   it('does not tag a person when the title is only elsewhere in the paragraph', () => {
     const text = 'The president spoke to the room. Elena Vargas arrived later and sat beside John Smith.';
     expect(detectTitleMentions(text, people, ['president', 'author'])).toEqual([]);

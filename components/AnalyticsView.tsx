@@ -6,6 +6,7 @@ import {
 import { DocumentData, ManualSignal, ForensicWiki, PoliticalLean } from '../types';
 import type { SerializedGraphState } from '../services/GraphService';
 import { TitleTagEditor } from './TitleTagEditor';
+import { Level2Review } from './Level2Review';
 import { GeminiService } from '../services/geminiService';
 import { suppressionsAfterRemovingSignal } from '../utils/reprocessSuppressions';
 
@@ -16,6 +17,7 @@ interface Props {
   onUpdateDoc?: (doc: DocumentData) => void;
   graphSerialized?: SerializedGraphState | null;
   onGraphChange?: (graph: SerializedGraphState) => void;
+  onOpenDocument?: (docId: string) => void;
 }
 
 // Deterministic color from name (HSL hue)
@@ -32,9 +34,10 @@ const LEAN_DOT_CLASS: Record<Exclude<PoliticalLean, 'None'>, string> = {
   Right: 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.9)] ring-1 ring-white/90 dark:ring-slate-950/80',
 };
 
-const AnalyticsView: React.FC<Props> = ({ documents, wikis, isDarkMode, onUpdateDoc, graphSerialized = null, onGraphChange }) => {
+const AnalyticsView: React.FC<Props> = ({ documents, wikis, isDarkMode, onUpdateDoc, graphSerialized = null, onGraphChange, onOpenDocument }) => {
   const [cleanupPreview, setCleanupPreview] = useState<{ doc: DocumentData; toRemove: ManualSignal[] }[] | null>(null);
   const [titleQuery, setTitleQuery] = useState('');
+  const [reviewPerson, setReviewPerson] = useState<string | null>(null);
 
   const PIE_CATEGORIES: ManualSignal['category'][] = ['Person', 'Entity', 'Author', 'Publisher', 'Document', 'Official Record', 'Topic'];
 
@@ -335,7 +338,7 @@ const AnalyticsView: React.FC<Props> = ({ documents, wikis, isDarkMode, onUpdate
                        {peopleAnalytics.ocr.map(name => (
                          <div key={name} className="flex items-center justify-between py-1.5 border-b border-slate-500/5 last:border-0">
                             <span className="text-[10px] font-bold truncate">{name}</span>
-                            <div className="w-1 h-1 rounded-full bg-amber-500"></div>
+                            <button type="button" onClick={() => setReviewPerson(name)} className="text-[9px] font-bold uppercase underline">Review</button>
                          </div>
                        ))}
                        {peopleAnalytics.ocr.length === 0 && <p className="text-[8px] text-slate-500 uppercase text-center py-10">No OCR signals</p>}
@@ -352,7 +355,7 @@ const AnalyticsView: React.FC<Props> = ({ documents, wikis, isDarkMode, onUpdate
                        {peopleAnalytics.wiki.map(name => (
                          <div key={name} className="flex items-center justify-between py-1.5 border-b border-slate-500/5 last:border-0">
                             <span className="text-[10px] font-bold truncate">{name}</span>
-                            <div className="w-1 h-1 rounded-full bg-indigo-500"></div>
+                            <button type="button" onClick={() => setReviewPerson(name)} className="text-[9px] font-bold uppercase underline">Review</button>
                          </div>
                        ))}
                        {peopleAnalytics.wiki.length === 0 && <p className="text-[8px] text-slate-500 uppercase text-center py-10">No wiki profiles</p>}
@@ -369,7 +372,7 @@ const AnalyticsView: React.FC<Props> = ({ documents, wikis, isDarkMode, onUpdate
                        {peopleAnalytics.manual.map(name => (
                          <div key={name} className="flex items-center justify-between py-1.5 border-b border-slate-500/5 last:border-0">
                             <span className="text-[10px] font-bold truncate">{name}</span>
-                            <div className="w-1 h-1 rounded-full bg-rose-500"></div>
+                            <button type="button" onClick={() => setReviewPerson(name)} className="text-[9px] font-bold uppercase underline">Review</button>
                          </div>
                        ))}
                        {peopleAnalytics.manual.length === 0 && <p className="text-[8px] text-slate-500 uppercase text-center py-10">No manual tags</p>}
@@ -378,6 +381,19 @@ const AnalyticsView: React.FC<Props> = ({ documents, wikis, isDarkMode, onUpdate
               </div>
            </div>
         </section>
+
+        {reviewPerson && (
+          <Level2Review
+            person={reviewPerson}
+            documents={documents}
+            serialized={graphSerialized}
+            relationships={wikis.find((wiki) => wiki.name === reviewPerson)?.relationships || []}
+            isDarkMode={isDarkMode}
+            onGraphChange={onGraphChange}
+            onJump={onOpenDocument}
+            onClose={() => setReviewPerson(null)}
+          />
+        )}
 
         <section className={`p-8 border rounded-[3rem] ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
           <h3 className="text-xs font-black uppercase tracking-widest text-indigo-500 mb-2">Titles and roles</h3>
@@ -397,7 +413,10 @@ const AnalyticsView: React.FC<Props> = ({ documents, wikis, isDarkMode, onUpdate
               .slice(0, 40)
               .map((name) => (
                 <div key={name} className={`p-3 rounded-2xl border ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>
-                  <p className="text-sm font-bold mb-2">{name}</p>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <p className="text-sm font-bold">{name}</p>
+                    <button type="button" onClick={() => setReviewPerson(name)} className="text-[10px] font-bold uppercase underline">Level-2 review</button>
+                  </div>
                   <TitleTagEditor person={name} serialized={graphSerialized} onGraphChange={onGraphChange} isDarkMode={isDarkMode} />
                 </div>
               ))}
