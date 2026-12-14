@@ -1,0 +1,32 @@
+{
+  "entities": [
+    "Elena Vargas",
+    "John Smith",
+    "Harbor Foundation",
+    "Ann Lee",
+    "Lee, Ann Marie",
+    "J. Smith"
+  ],
+  "notEntities": [
+    "New York",
+    "Los Angeles",
+    "Chicago",
+    "March"
+  ],
+  "links": [
+    ["Elena Vargas", "Harbor Foundation"],
+    ["Elena Vargas", "John Smith"],
+    ["John Smith", "Harbor Foundation"],
+    ["J. Smith", "John Smith"]
+  ],
+  "notLinks": [
+    ["Ann Lee", "Elena Vargas"]
+  ],
+  "dates": [
+    { "raw": "2024-03-12", "iso": "2024-03-12" },
+    { "raw": "12 March 2024", "iso": "2024-03-12" },
+    { "raw": "March 12, 2024", "iso": "2024-03-12" },
+    { "raw": "03/04/2024", "ambiguous": true }
+  ],
+  "forbiddenIsoDates": ["2024-01-01"]
+}
