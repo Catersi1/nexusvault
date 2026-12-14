@@ -31,6 +31,7 @@ Local-first investigator. Cloud providers stay off unless the user turns one on.
 - The three sample texts in `public/samples` are parsed by the offline pipeline in tests. A dev server with an empty vault loads them on boot.
 - A messy accuracy corpus (OCR wraps, all-caps names, mixed dates, name variants, duplicates across documents) scores entity, link, and date precision and recall. The current floors are 1.0 after the extractor fixes. Before those fixes the same gold set scored entities 0.50/0.67 and links 0.14/0.25.
 - Focusing an entity shows the link's source sentence, whether a rule or a model produced it, and the confidence.
+- A title is stored on the person only when it sits immediately beside that person's full name, or when someone assigns it. Removed titles are not applied again. `President Elena Vargas met author John Smith` tags each person once and does not cross the titles.
 - Graph library can filter entities by type and list the links around one name.
 - Focusing a name shows the passage in each document that mentions that name or an alias.
 - The same focus lists signals and timeline rows for that name across the vault.

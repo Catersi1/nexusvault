@@ -4,6 +4,8 @@ import {
   Calendar, Hash, Activity, Zap, TrendingUp, Search, UserPlus, FileSearch, FileText, ShieldCheck, Trash2 
 } from 'lucide-react';
 import { DocumentData, ManualSignal, ForensicWiki, PoliticalLean } from '../types';
+import type { SerializedGraphState } from '../services/GraphService';
+import { TitleTagEditor } from './TitleTagEditor';
 import { GeminiService } from '../services/geminiService';
 import { suppressionsAfterRemovingSignal } from '../utils/reprocessSuppressions';
 
@@ -12,6 +14,8 @@ interface Props {
   wikis: ForensicWiki[];
   isDarkMode: boolean;
   onUpdateDoc?: (doc: DocumentData) => void;
+  graphSerialized?: SerializedGraphState | null;
+  onGraphChange?: (graph: SerializedGraphState) => void;
 }
 
 // Deterministic color from name (HSL hue)
@@ -28,8 +32,9 @@ const LEAN_DOT_CLASS: Record<Exclude<PoliticalLean, 'None'>, string> = {
   Right: 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.9)] ring-1 ring-white/90 dark:ring-slate-950/80',
 };
 
-const AnalyticsView: React.FC<Props> = ({ documents, wikis, isDarkMode, onUpdateDoc }) => {
+const AnalyticsView: React.FC<Props> = ({ documents, wikis, isDarkMode, onUpdateDoc, graphSerialized = null, onGraphChange }) => {
   const [cleanupPreview, setCleanupPreview] = useState<{ doc: DocumentData; toRemove: ManualSignal[] }[] | null>(null);
+  const [titleQuery, setTitleQuery] = useState('');
 
   const PIE_CATEGORIES: ManualSignal['category'][] = ['Person', 'Entity', 'Author', 'Publisher', 'Document', 'Official Record', 'Topic'];
 
@@ -372,6 +377,31 @@ const AnalyticsView: React.FC<Props> = ({ documents, wikis, isDarkMode, onUpdate
                  </div>
               </div>
            </div>
+        </section>
+
+        <section className={`p-8 border rounded-[3rem] ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
+          <h3 className="text-xs font-black uppercase tracking-widest text-indigo-500 mb-2">Titles and roles</h3>
+          <p className="text-[10px] text-slate-500 mb-4">A title beside a person's name is applied automatically. You can add, edit, or remove one here. Removing it keeps that pair from coming back.</p>
+          <label htmlFor="analytics-title-search" className="sr-only">Find a person to tag</label>
+          <input
+            id="analytics-title-search"
+            value={titleQuery}
+            onChange={(event) => setTitleQuery(event.target.value)}
+            placeholder="Find a person"
+            className={`mb-4 w-full max-w-sm p-2 rounded-xl text-sm border ${isDarkMode ? 'bg-slate-950 border-slate-700' : 'bg-white border-slate-200'}`}
+          />
+          <div className="space-y-4 max-h-96 overflow-y-auto">
+            {[...new Set([...peopleAnalytics.ocr, ...peopleAnalytics.wiki, ...peopleAnalytics.manual])]
+              .filter((name) => name.toLowerCase().includes(titleQuery.trim().toLowerCase()))
+              .sort((a, b) => a.localeCompare(b))
+              .slice(0, 40)
+              .map((name) => (
+                <div key={name} className={`p-3 rounded-2xl border ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>
+                  <p className="text-sm font-bold mb-2">{name}</p>
+                  <TitleTagEditor person={name} serialized={graphSerialized} onGraphChange={onGraphChange} isDarkMode={isDarkMode} />
+                </div>
+              ))}
+          </div>
         </section>
 
         {/* KEYWORD DENSITY LEDGER */}

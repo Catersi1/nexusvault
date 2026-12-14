@@ -7,6 +7,7 @@
 import { DirectedGraph } from 'graphology';
 import { applyAutomaticMerges, collapseAliasNodes } from './graphStore/entityAliases';
 import { cooccurrenceSpan } from './graphStore/cooccurrence';
+import { applyAutomaticTitleTags } from './graphStore/titleTags';
 import type { DocumentData, ManualSignal, ForensicWiki } from '../types';
 
 export type GraphNodeAttributes = {
@@ -21,6 +22,14 @@ export type GraphNodeAttributes = {
   aliasSource?: 'user' | 'rule' | 'model';
   /** 1 is a person confirming it. A rule-based comma reversal is lower. */
   aliasConfidence?: number;
+  titleTags?: Array<{
+    title: string;
+    source: 'user' | 'rule';
+    confidence: number;
+    docId?: string;
+    date?: string;
+    evidence?: string;
+  }>;
 };
 
 export type GraphEdgeAttributes = {
@@ -285,5 +294,6 @@ export function buildGraph(
   linkCooccurringEntities(g, documents);
   applyAutomaticMerges(g);
   collapseAliasNodes(g);
+  applyAutomaticTitleTags(g, documents.map((doc) => ({ id: doc.id, date: doc.date, text: doc.textContent || '' })));
   return serializeGraph(g);
 }

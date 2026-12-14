@@ -2,6 +2,9 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { Users, User, ShieldCheck, Sparkles, DollarSign, Database, FileText, ExternalLink, RefreshCw, Bookmark, Upload, Link2, Camera, Plus, Trash2, ShieldAlert, Heart, Zap, Crosshair, X, Search, Image } from 'lucide-react';
 import { ForensicWiki, DocumentData, StanceType, ForensicRelationship, PoliticalLean } from '../types';
+import type { SerializedGraphState } from '../services/GraphService';
+import { TitleTagEditor } from './TitleTagEditor';
+import { readTitleTags } from '../services/graphStore/titleTags';
 import { GeminiService } from '../services/geminiService';
 import { getLLMProvider, getOllamaModel, generateForensicWikiOllama } from '../services/ollamaService';
 import { generateForensicWikiLmStudio } from '../services/lmStudioService';
@@ -20,6 +23,8 @@ interface Props {
   ragEnabled?: boolean;
   maxRagChunks?: number;
   minimizeApiCalls?: boolean;
+  graphSerialized?: SerializedGraphState | null;
+  onGraphChange?: (graph: SerializedGraphState) => void;
 }
 
 const STANCE_COLORS: Record<StanceType, string> = {
@@ -29,7 +34,7 @@ const STANCE_COLORS: Record<StanceType, string> = {
   'Neutral': 'text-slate-500 bg-slate-500/10 border-slate-500/20'
 };
 
-const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkMode, ragEnabled = false, maxRagChunks = 8, minimizeApiCalls = false }) => {
+const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkMode, ragEnabled = false, maxRagChunks = 8, minimizeApiCalls = false, graphSerialized = null, onGraphChange }) => {
   const [isGenerating, setIsGenerating] = useState<string | null>(null);
   const [isSearchingImages, setIsSearchingImages] = useState(false);
   const [selectedWikiId, setSelectedWikiId] = useState<string | null>(null);
@@ -234,6 +239,11 @@ const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkM
                     <div className="text-left min-w-0">
                        <p className="text-xs font-black truncate">{name}</p>
                        <p className={`text-[7px] font-black uppercase ${isSelected ? 'text-indigo-200' : 'text-slate-500'}`}>{wiki ? wiki.category : 'Add → blank profile'}</p>
+                       {readTitleTags(graphSerialized, name).length > 0 && (
+                         <p className={`text-[8px] truncate ${isSelected ? 'text-indigo-100' : 'text-indigo-500'}`}>
+                           {readTitleTags(graphSerialized, name).map((tag) => tag.title).join(', ')}
+                         </p>
+                       )}
                     </div>
                  </div>
                  <div className="flex items-center gap-1 flex-shrink-0">
@@ -270,6 +280,7 @@ const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkM
                 </div>
                 <div className="text-center md:text-left flex-1 space-y-4">
                    <h1 className="text-4xl font-black tracking-tighter">{selectedWiki.name}</h1>
+                   <TitleTagEditor person={selectedWiki.name} serialized={graphSerialized} onGraphChange={onGraphChange} isDarkMode={isDarkMode} />
                    <div className="flex flex-wrap gap-2 justify-center md:justify-start">
                       <button onClick={handleFindImage} disabled={isSearchingImages} className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-[9px] font-black uppercase flex items-center gap-2 shadow-lg">
                         {isSearchingImages ? <RefreshCw size={12} className="animate-spin" /> : <Search size={12} />} Find Photo
