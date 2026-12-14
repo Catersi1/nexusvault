@@ -179,7 +179,7 @@ const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkM
   };
 
   return (
-    <div className={`h-full flex flex-col md:flex-row transition-colors overflow-hidden pb-32 ${isDarkMode ? 'bg-slate-950 text-white' : 'bg-[#f8fafc] text-slate-900'}`}>
+    <div className={`h-full flex flex-col md:flex-row transition-colors overflow-y-auto md:overflow-hidden pb-32 ${isDarkMode ? 'bg-slate-950 text-white' : 'bg-[#f8fafc] text-slate-900'}`}>
       
       <input type="file" ref={fileInputRef} onChange={(e) => {
         const file = e.target.files?.[0];
@@ -189,7 +189,7 @@ const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkM
         reader.readAsDataURL(file);
       }} className="hidden" accept="image/*" />
 
-      <aside className={`w-full md:w-80 border-r flex flex-col flex-shrink-0 ${isDarkMode ? 'bg-slate-900/40 border-slate-800' : 'bg-white border-slate-200 shadow-xl'}`}>
+      <aside className={`w-full md:w-80 max-h-[70dvh] md:max-h-none border-r flex flex-col flex-shrink-0 relative z-10 ${isDarkMode ? 'bg-slate-950 md:bg-slate-900/40 border-slate-800' : 'bg-white border-slate-200 shadow-xl'}`}>
         <div className="p-6 border-b space-y-4">
            <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">

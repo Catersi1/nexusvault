@@ -6,6 +6,7 @@ import {
   type Neo4jVaultExportSnapshot,
 } from '../services/neo4jBridgeService';
 import { migrateVaultGraph, vaultMirrorTables } from '../services/graphStore/migrateVaultGraph';
+import { publicAsset } from '../utils/publicAsset';
 import type { CaseLogic, DocumentData, ForensicWiki, RagChunk } from '../types';
 import type { SerializedGraphState } from '../services/GraphService';
 import {
@@ -77,7 +78,7 @@ export function useKgLibrary(props: KgLibraryProps) {
 
   useEffect(() => {
     if (fileGraph) return;
-    fetch('/kg_graph.json')
+    fetch(publicAsset('kg_graph.json'))
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!data) return;

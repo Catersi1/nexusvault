@@ -1,4 +1,5 @@
 import type { DocumentData, Entity } from '../../types';
+import { publicAsset } from '../../utils/publicAsset';
 import { GeminiService } from '../geminiService';
 import { buildGraph, deserializeGraph } from '../GraphService';
 import { parseTimelineDate } from '../../utils/timelineDates';
@@ -65,11 +66,11 @@ export function ingestSampleFiles(files: Array<{ filename: string; text: string 
   return { documents, graph };
 }
 
-/** Dev boot loads these when the vault is empty. The test reads the same files from disk. */
+/** An empty vault loads these. The test reads the same files from disk. */
 export async function fetchBundledSamples(): Promise<DocumentData[]> {
   const files: Array<{ filename: string; text: string }> = [];
   for (const filename of SAMPLE_NAMES) {
-    const response = await fetch(`/samples/${filename}`);
+    const response = await fetch(publicAsset(`samples/${filename}`));
     if (!response.ok) continue;
     files.push({ filename, text: await response.text() });
   }

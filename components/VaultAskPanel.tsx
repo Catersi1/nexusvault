@@ -4,7 +4,7 @@ import type { DocumentData } from '../types';
 import type { SerializedGraphState } from '../services/GraphService';
 import { askVaultWithChat } from '../pipeline/vaultAsk';
 import { graphLinesForQuestion } from '../services/graphStore/graphQuestionContext';
-import { getLLMProvider, getOllamaModel, ollamaChat } from '../services/ollamaService';
+import { getLLMProvider, getOllamaModel, LOCAL_OLLAMA_MESSAGE, ollamaChat, ollamaRunsHere } from '../services/ollamaService';
 
 interface Props {
   documents: DocumentData[];
@@ -53,6 +53,7 @@ const VaultAskPanel: React.FC<Props> = ({ documents, graphSerialized = null, isD
       <p className="text-xs text-slate-500 mb-4">
         Ollama answers from text and links already in the vault, and cites the source document. Nothing is sent unless you ask.
       </p>
+      {!ollamaRunsHere() && <p className="text-xs text-amber-400 mb-4" role="status">{LOCAL_OLLAMA_MESSAGE}</p>}
       <label htmlFor="vault-ask-question" className="sr-only">Question for the vault</label>
       <textarea
         id="vault-ask-question"

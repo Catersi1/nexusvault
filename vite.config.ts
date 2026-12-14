@@ -141,6 +141,7 @@ export default defineConfig(({ mode }) => {
     };
 
     return {
+      base: process.env.GITHUB_PAGES === 'true' ? '/nexusvault/' : '/',
       server: {
         port: 3000,
         // Explicit loopback so the dev server is reachable; avoids flaky `host: false` on some macOS setups.

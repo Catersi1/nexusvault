@@ -17,6 +17,8 @@ function showLoadError(message: string, detail?: string) {
   `;
 }
 
+(window as unknown as { __nexusBooted?: boolean }).__nexusBooted = true;
+
 let appMounted = false;
 const rootElement = document.getElementById('root');
 if (!rootElement) {

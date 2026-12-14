@@ -4,7 +4,7 @@ import type { DocumentData } from '../types';
 import type { SerializedGraphState } from '../services/GraphService';
 import { addFromAiRelations, deserializeGraph, serializeGraph, createGraph } from '../services/GraphService';
 import { documentsForTypedRelations, extractTypedRelationsWithChat } from '../pipeline/typedRelations';
-import { getLLMProvider, getOllamaModel, ollamaChat } from '../services/ollamaService';
+import { getLLMProvider, getOllamaModel, LOCAL_OLLAMA_MESSAGE, ollamaChat, ollamaRunsHere } from '../services/ollamaService';
 
 interface Props {
   documents: DocumentData[];
@@ -60,6 +60,7 @@ const TypedRelationsButton: React.FC<Props> = ({ documents, graphSerialized, onG
         {busy ? 'Asking Ollama…' : 'Typed links from Ollama'}
       </button>
       <p className="text-[8px] text-slate-500">Opt-in. Reads up to three documents already on this machine. Does not run during Process.</p>
+      {!ollamaRunsHere() && <p className="text-[8px] text-amber-400" role="status">{LOCAL_OLLAMA_MESSAGE}</p>}
       {message && <p className="text-[8px] text-indigo-400" role="status">{message}</p>}
     </div>
   );
