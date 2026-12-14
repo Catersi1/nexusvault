@@ -5,12 +5,13 @@ import { DocumentData } from '../types';
 import { GeminiService } from '../services/geminiService';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { publicAsset } from '../utils/publicAsset';
 
 // Fix default marker icon in bundlers (Vite)
 const DefaultIcon = L.icon({
-  iconUrl: '/vendor/leaflet/marker-icon.png',
-  iconRetinaUrl: '/vendor/leaflet/marker-icon-2x.png',
-  shadowUrl: '/vendor/leaflet/marker-shadow.png',
+  iconUrl: publicAsset('vendor/leaflet/marker-icon.png'),
+  iconRetinaUrl: publicAsset('vendor/leaflet/marker-icon-2x.png'),
+  shadowUrl: publicAsset('vendor/leaflet/marker-shadow.png'),
   iconSize: [25, 41],
   iconAnchor: [12, 41],
 });

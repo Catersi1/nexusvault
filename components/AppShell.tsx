@@ -1,8 +1,8 @@
-import React, { useCallback, useRef } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   Activity, BookOpen, Brain, Crown, Database, FileText, Globe, History,
-  Landmark, Loader2, Moon, Network, RefreshCw, Search, Settings, ShieldAlert,
-  ShoppingBag, Sun, Users, Zap,
+  Landmark, Loader2, Menu, Moon, Network, RefreshCw, Search, Settings, ShieldAlert,
+  ShoppingBag, Sun, Users, X, Zap,
 } from 'lucide-react';
 import { ProjectTab, type DocumentData } from '../types';
 import { buildGraph } from '../services/GraphService';
@@ -100,6 +100,7 @@ const AppShell: React.FC<Props> = ({ session, pipeline }) => {
 
   const libraryScrollTopRef = useRef(0);
   const noopLibrary = useCallback(() => {}, []);
+  const [sectionsOpen, setSectionsOpen] = useState(false);
 
   const handleLibraryOpenDoc = useCallback((doc: DocumentData) => {
     const latest = documentsRef.current.find(d => d.id === doc.id) ?? doc;
@@ -126,7 +127,7 @@ const AppShell: React.FC<Props> = ({ session, pipeline }) => {
   }, []);
 
   return (
-    <div className={`flex flex-row min-h-screen w-full overflow-hidden min-w-[960px] ${isDarkMode ? 'bg-slate-950 text-white' : 'bg-white text-slate-900'}`}>
+    <div className={`flex flex-row h-[100dvh] min-h-0 w-full overflow-hidden ${isDarkMode ? 'bg-slate-950 text-white' : 'bg-white text-slate-900'}`}>
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-[10000] focus:px-4 focus:py-2 focus:bg-indigo-600 focus:text-white focus:rounded-lg"
@@ -198,8 +199,9 @@ const AppShell: React.FC<Props> = ({ session, pipeline }) => {
         onChange={handleOcrReupload}
       />
 
-      <nav aria-label="Sections" className={`flex-shrink-0 w-64 h-screen flex flex-col border-r py-6 transition-colors z-[100] ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
-        <div className="flex flex-col items-start gap-3 mb-8 px-5">
+      <nav aria-label="Sections" className={`${sectionsOpen ? 'fixed inset-0 z-[200] flex' : 'hidden'} md:static md:z-auto md:flex flex-shrink-0 w-full md:w-64 h-[100dvh] flex-col border-r py-6 transition-colors ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+        <div className="flex items-start justify-between gap-3 mb-8 px-5">
+           <div className="flex flex-col items-start gap-3">
            <div className="flex items-center gap-3">
               <div className="p-2.5 bg-indigo-600 rounded-xl shadow-lg text-white"><Brain size={22} /></div>
               <h1 className="text-lg font-black tracking-tight text-indigo-600">NEXUS<span className={isDarkMode ? 'text-white' : 'text-slate-900'}>VAULT</span></h1>
@@ -208,6 +210,10 @@ const AppShell: React.FC<Props> = ({ session, pipeline }) => {
               <Crown size={12} className="text-amber-500" />
               <span className="text-[10px] font-black uppercase text-amber-500 tracking-widest">Premium Tier</span>
            </div>
+           </div>
+           <button type="button" className="md:hidden p-2 rounded-lg border border-slate-700" aria-label="Close sections" onClick={() => setSectionsOpen(false)}>
+             <X size={18} />
+           </button>
         </div>
 
         <div className="flex-1 flex flex-col items-stretch overflow-y-auto scrollbar-hide px-3 space-y-1">
@@ -216,7 +222,7 @@ const AppShell: React.FC<Props> = ({ session, pipeline }) => {
                key={tab}
                type="button"
                aria-current={activeTab === tab ? 'page' : undefined}
-               onClick={() => setActiveTab(tab)}
+               onClick={() => { setActiveTab(tab); setSectionsOpen(false); }}
                className={`flex items-center gap-3 px-4 py-2.5 rounded-xl text-left transition-all focus-visible:ring-2 focus-visible:ring-indigo-400 ${
                  activeTab === tab
                    ? 'bg-indigo-600 text-white shadow-md'
@@ -239,19 +245,22 @@ const AppShell: React.FC<Props> = ({ session, pipeline }) => {
         </div>
       </nav>
 
-      <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden outline-none">
-        <header className="h-14 border-b flex items-center justify-between px-6 flex-shrink-0 dark:border-slate-800 z-50">
-           <div className="flex items-center gap-4 min-w-0">
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">{activeTab.replace(/_/g, ' ')}</span>
+      <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col min-w-0 h-[100dvh] overflow-hidden outline-none">
+        <header className="h-14 border-b flex items-center justify-between px-3 md:px-6 flex-shrink-0 dark:border-slate-800 z-50 gap-2">
+           <div className="flex items-center gap-2 md:gap-4 min-w-0">
+              <button type="button" className="md:hidden p-2 rounded-lg border dark:border-slate-800" aria-label="Open sections" aria-expanded={sectionsOpen} onClick={() => setSectionsOpen(true)}>
+                <Menu size={18} />
+              </button>
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-400 truncate">{activeTab.replace(/_/g, ' ')}</span>
               {selectedDoc && (
-                <div className="flex items-center gap-2 px-3 py-1.5 bg-indigo-500/10 rounded-lg text-indigo-500 min-w-0 border border-indigo-500/20">
+                <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-indigo-500/10 rounded-lg text-indigo-500 min-w-0 border border-indigo-500/20">
                   <FileText size={14} className="flex-shrink-0" />
-                  <span className="text-sm font-semibold truncate max-w-[320px]">{selectedDoc.title}</span>
+                  <span className="text-sm font-semibold truncate max-w-[40vw] md:max-w-[320px]">{selectedDoc.title}</span>
                 </div>
               )}
            </div>
            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-2 px-3 py-1.5 bg-emerald-500/10 text-emerald-500 rounded-lg text-xs font-semibold uppercase border border-emerald-500/20">
+              <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-emerald-500/10 text-emerald-500 rounded-lg text-xs font-semibold uppercase border border-emerald-500/20">
                 <RefreshCw size={12} className={isSaving ? "animate-spin" : ""} /> {isHydratedRef.current ? 'Registry OK' : 'Hydrating...'}
               </div>
               <button type="button" aria-label={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'} onClick={() => setIsDarkMode(!isDarkMode)} className="p-2 rounded-lg border dark:border-slate-800 hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-indigo-400">

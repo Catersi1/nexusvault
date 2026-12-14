@@ -255,7 +255,7 @@ export function useVaultSession() {
         }
         localStorage.setItem('nexus_vault_mirror_doc_count', docsToUse.length.toString());
       }
-      if (docsToUse.length === 0 && import.meta.env.DEV) {
+      if (docsToUse.length === 0) {
         try {
           const samples = await fetchBundledSamples();
           if (samples.length > 0) {

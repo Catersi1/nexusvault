@@ -5,6 +5,18 @@
 
 const OLLAMA_BASE = 'http://127.0.0.1:11434';
 
+export const LOCAL_OLLAMA_MESSAGE = 'This requires local Ollama. The hosted preview cannot reach a model on this phone or computer.';
+
+/** Ollama listens on this machine. A GitHub Pages preview is a different host. */
+export function hostRunsOllama(hostname: string): boolean {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
+}
+
+export function ollamaRunsHere(): boolean {
+  if (typeof window === 'undefined') return true;
+  return hostRunsOllama(window.location.hostname);
+}
+
 export const LLM_PROVIDER_KEY = 'nexus_llm_provider';
 export const OLLAMA_MODEL_KEY = 'nexus_ollama_model';
 
@@ -95,6 +107,7 @@ export async function ollamaListModels(): Promise<OllamaModel[]> {
 
 /** Send a single prompt and return the model's text response. */
 export async function ollamaChat(model: string, prompt: string): Promise<string> {
+  if (!ollamaRunsHere()) throw new Error(LOCAL_OLLAMA_MESSAGE);
   const r = await fetch(`${OLLAMA_BASE}/api/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

@@ -1,0 +1,57 @@
+name: Publish preview
+
+on:
+  push:
+    branches:
+      - 'cursor/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: github-pages-preview
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/gh-pages'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build the static preview
+        env:
+          GITHUB_PAGES: 'true'
+          GEMINI_API_KEY: ''
+          NEO4J_PASSWORD: ''
+          NEO4J_USERNAME: ''
+        run: npm run build
+
+      - name: Keep secrets out of the bundle
+        run: |
+          if grep -R -E -n 'AIzaSy[0-9A-Za-z_-]{20,}|neo4j\+s://' dist; then
+            echo 'The preview bundle contains a secret-like value.'
+            exit 1
+          fi
+          test -f dist/samples/harbor-letter.txt
+          cp dist/index.html dist/404.html
+          touch dist/.nojekyll
+
+      - name: Publish the gh-pages branch
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./dist
+          force_orphan: true
+          enable_jekyll: false
+          user_name: github-actions[bot]
+          user_email: 41898282+github-actions[bot]@users.noreply.github.com
+          commit_message: Publish the top-of-stack preview
