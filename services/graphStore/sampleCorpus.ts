@@ -3,7 +3,17 @@ import { GeminiService } from '../geminiService';
 import { buildGraph, deserializeGraph } from '../GraphService';
 import { parseTimelineDate } from '../../utils/timelineDates';
 
-export const SAMPLE_NAMES = ['harbor-letter.txt', 'acme-memo.txt', 'hearing-gap.txt'] as const;
+export const SAMPLE_NAMES = [
+  'harbor-letter.txt',
+  'acme-memo.txt',
+  'hearing-gap.txt',
+  'accuracy/caps-ledger.txt',
+  'accuracy/ocr-wrap.txt',
+  'accuracy/mixed-dates.txt',
+  'accuracy/name-variants.txt',
+  'accuracy/cross-doc-a.txt',
+  'accuracy/cross-doc-b.txt',
+] as const;
 
 const ENTITY_TYPES = new Set(['Person', 'Org', 'Gov', 'Object', 'Other']);
 
@@ -26,7 +36,7 @@ export function documentFromSample(filename: string, text: string): DocumentData
     hasAiAnalysis: false,
     aiContext: analysis.ai_context,
     manualContext: '',
-    textContent: text,
+    textContent: analysis.full_ocr_text || text,
     manualSummary: '',
     pagePreviews: [],
     entities: analysis.entities.map((entity) => ({ name: entity.name, type: entityType(entity.type) })),

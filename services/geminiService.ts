@@ -86,6 +86,29 @@ export class GeminiService {
     return false;
   }
 
+  /** Join a capitalized word that OCR wrapped onto its own next line. */
+  static repairOcrWraps(text: string): string {
+    const lines = (text || '').replace(/\r\n/g, '\n').split('\n');
+    const out: string[] = [];
+    for (const line of lines) {
+      const prev = out[out.length - 1];
+      const single = /^[A-Z][a-z]{1,40}$/.test(line.trim());
+      const prevOpen = !!prev && /[A-Za-z]$/.test(prev.trim()) && !/[.!?]$/.test(prev.trim());
+      if (single && prevOpen) out[out.length - 1] = `${prev.trimEnd()} ${line.trim()}`;
+      else out.push(line);
+    }
+    return out.join('\n');
+  }
+
+  private static readonly PLACE_NAMES = new Set([
+    'new york', 'los angeles', 'chicago', 'boston', 'san francisco', 'washington',
+  ]);
+
+  private static titleCaseToken(token: string): string {
+    if (/^[A-Z]\.$/.test(token)) return token;
+    return token.charAt(0).toUpperCase() + token.slice(1).toLowerCase();
+  }
+
   /** Extract people, organizations, and government bodies from text (used by OCR and NLP). */
   static extractPeopleAndOrgs(text: string): { name: string; type: 'Person' | 'Org' }[] {
     if (!text || text.length < 20) return [];
@@ -93,33 +116,55 @@ export class GeminiService {
     const normalize = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 60);
     const isStop = (s: string) => this.ENTITY_STOPWORDS.has(s.toLowerCase()) || /^\d+$/.test(s);
 
-    // 1) Title + capitalized name: "Mr. John Smith", "Dr. Jane Doe", "Prof. X"
-    const titlePattern = /\b(?:Mr\.?|Mrs\.?|Ms\.?|Dr\.?|Prof\.?|Sen\.?|Rep\.?|Gov\.?|Sec\.?|Gen\.?|Col\.?|Lt\.?)[ \t]*([A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+){0,3})(?=[.\s,]|$)/g;
+    text = this.repairOcrWraps(text);
+    const isPlace = (name: string) => this.PLACE_NAMES.has(name.toLowerCase());
+    const orgSuffix = /\b(Inc\.?|Corp\.?|Ltd\.?|LLC|L\.?L\.?C\.?|Co\.?|Company|Group|Association|Foundation|Institute|Council|Committee|Department|Agency|Corporation|Bureau|Authority|Administration|Office|Division)\s*$/i;
+    const govPrefix = /^(?:Department|Agency|Bureau|Office|Ministry|Committee|Council|Administration|Federal|National)\s+of\s+/i;
+    const remember = (rawName: string, type: 'Person' | 'Org') => {
+      const name = normalize(rawName);
+      if (name.length < 4 || isPlace(name) || isStop(name.split(/\s+/)[0])) return;
+      if (!entitySet.has(name)) entitySet.set(name, type);
+    };
+
+    // 1) Title + capitalized name: "Mr. John Smith", "Dr. Jane Doe", "Prof. X", "MR. JOHN SMITH"
+    const titlePattern = /\b(?:Mr|Mrs|Ms|Dr|Prof|Sen|Rep|Gov|Sec|Gen|Col|Lt)\.?\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3}|[A-Z]{2,}(?:\s+[A-Z]{2,}){0,3})(?=[.\s,]|$)/g;
     let m: RegExpExecArray | null;
     while ((m = titlePattern.exec(text)) !== null) {
-      const name = normalize(m[1]);
-      if (name.length >= 4 && !isStop(name.split(/\s+/)[0])) entitySet.set(name, 'Person');
+      remember(m[1].split(/\s+/).map((token) => this.titleCaseToken(token)).join(' '), 'Person');
     }
 
-    // 1b) "Vargas, Elena" — both sides are a single capitalized name, not "Foundation, Inc".
-    const commaName = /\b([A-Z][a-z]{1,40}),\s+([A-Z][a-z]{1,40})(?=[.\s,]|$)/g;
+    // 1b) "Vargas, Elena" and "Lee, Ann Marie". Not "Foundation, Inc".
+    const commaName = /\b([A-Z][a-z]{1,40}),\s+([A-Z][a-z]{1,40}(?:\s+[A-Z][a-z]{1,40})?)(?=[.\s,]|$)/g;
+    const commaTails = new Set<string>();
     while ((m = commaName.exec(text)) !== null) {
-      if (/^(inc|corp|ltd|llc|co)$/i.test(m[2])) continue;
-      const name = normalize(`${m[1]}, ${m[2]}`);
-      if (name.length >= 4 && !entitySet.has(name)) entitySet.set(name, 'Person');
+      if (/^(inc|corp|ltd|llc|co)$/i.test(m[2].split(/\s+/).pop() || '')) continue;
+      remember(`${m[1]}, ${m[2]}`, 'Person');
+      commaTails.add(normalize(m[2]));
+    }
+
+    // 1c) "J. Smith" is not "John Smith".
+    const initialName = /\b([A-Z]\.\s+[A-Z][a-z]{1,40})\b/g;
+    while ((m = initialName.exec(text)) !== null) {
+      remember(m[1], 'Person');
+    }
+
+    // 1d) All-caps runs: "ELENA VARGAS", "HARBOR FOUNDATION".
+    const allCaps = /\b([A-Z]{2,}(?:\s+[A-Z]{2,}){1,4})\b/g;
+    while ((m = allCaps.exec(text)) !== null) {
+      const pretty = m[1].split(/\s+/).map((token) => this.titleCaseToken(token)).join(' ');
+      const type: 'Person' | 'Org' = orgSuffix.test(pretty) || govPrefix.test(pretty) ? 'Org' : 'Person';
+      remember(pretty, type);
     }
 
     // 2) Capitalized runs (2–5 words), prefer longer runs first for disambiguation
     const capRun = /(?:^|[.\t (])([A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+){1,4})(?=[.\s,)\]]|$)/gm;
-    const orgSuffix = /\b(Inc\.?|Corp\.?|Ltd\.?|LLC|L\.?L\.?C\.?|Co\.?|Company|Group|Association|Foundation|Institute|Council|Committee|Department|Agency|Corporation|Bureau|Authority|Administration|Office|Division)\s*$/i;
-    const govPrefix = /^(?:Department|Agency|Bureau|Office|Ministry|Committee|Council|Administration|Federal|National)\s+of\s+/i;
     while ((m = capRun.exec(text)) !== null) {
       const raw = m[1].trim();
       if (raw.length < 4 || raw.length > 60) continue;
       const parts = raw.split(/\s+/);
       if (parts.some(p => isStop(p))) continue;
       const name = normalize(raw);
-      if (entitySet.has(name)) continue;
+      if (entitySet.has(name) || commaTails.has(name) || isPlace(name)) continue;
       const type: 'Person' | 'Org' = govPrefix.test(name) || orgSuffix.test(name) || (parts.length === 1 && /[A-Z]/.test(name)) ? 'Org' : 'Person';
       entitySet.set(name, type);
     }
@@ -165,7 +210,7 @@ export class GeminiService {
     author?: string;
     publisher?: string;
   } {
-    const safeText = typeof text === 'string' ? text : '';
+    const safeText = this.repairOcrWraps(typeof text === 'string' ? text : '');
     if (!safeText || safeText.length < 10) {
       return {
         suggested_title: filename || 'Document',
