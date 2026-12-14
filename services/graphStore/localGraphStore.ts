@@ -8,6 +8,8 @@ export type LocalGraphNode = {
   type: string;
   evidenceDocIds: string[];
   aliases: string[];
+  aliasSource?: 'user' | 'rule' | 'model';
+  aliasConfidence?: number;
 };
 
 export type LocalGraphEdge = {
@@ -16,6 +18,8 @@ export type LocalGraphEdge = {
   type: string;
   evidence?: string;
   evidenceDocIds: string[];
+  provenance?: 'rule' | 'model' | 'user';
+  confidence?: number;
 };
 
 export type LocalGraphSnapshot = {
@@ -40,6 +44,8 @@ export function createLocalGraphStore(serialized: SerializedGraphState | null = 
       type: attrs.type || 'Other',
       evidenceDocIds: [...(attrs.evidenceDocIds || [])],
       aliases: [...(attrs.aliases || [])],
+      aliasSource: attrs.aliasSource,
+      aliasConfidence: attrs.aliasConfidence,
     }));
   }
 
@@ -50,6 +56,8 @@ export function createLocalGraphStore(serialized: SerializedGraphState | null = 
       type: attrs.type || 'related',
       evidence: attrs.evidence,
       evidenceDocIds: [...(attrs.evidenceDocIds || [])],
+      provenance: attrs.source,
+      confidence: attrs.confidence,
     }));
   }
 
