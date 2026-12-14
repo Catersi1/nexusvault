@@ -33,6 +33,7 @@ Local-first investigator. Cloud providers stay off unless the user turns one on.
 - Focusing an entity shows the link's source sentence, whether a rule or a model produced it, and the confidence.
 - A title is stored on the person only when it sits immediately beside that person's full name, or when someone assigns it. Removed titles are not applied again. `President Elena Vargas met author John Smith` tags each person once and does not cross the titles.
 - The Wiki profile browser groups People, Places, Organizations, and Other, with a count and the titles already stored on each profile.
+- Level-2 review lists a profile's documents, the exact source sentence, links, timeline rows, aliases, and titles. Each item can be marked reviewed or flagged, and the arrow keys move to the next item.
 - Graph library can filter entities by type and list the links around one name.
 - Focusing a name shows the passage in each document that mentions that name or an alias.
 - The same focus lists signals and timeline rows for that name across the vault.

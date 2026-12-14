@@ -30,6 +30,8 @@ export type GraphNodeAttributes = {
     date?: string;
     evidence?: string;
   }>;
+  /** Second-level review marks, keyed by the stable item id. */
+  reviewMarks?: Record<string, 'reviewed' | 'flagged'>;
 };
 
 export type GraphEdgeAttributes = {

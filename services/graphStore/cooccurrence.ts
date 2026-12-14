@@ -42,6 +42,32 @@ function sentenceSpans(text: string): Array<{ start: number; end: number }> {
   return spans;
 }
 
+/** Exact sentences that contain one of the names as a whole word. A new line starts a new sentence. */
+export function sentencesContaining(text: string, names: string[]): Array<{ sentence: string; start: number }> {
+  const source = text || '';
+  const needles = names.map((name) => name.trim()).filter((name) => name.length >= 2);
+  const found: Array<{ sentence: string; start: number }> = [];
+  let lineStart = 0;
+  for (let index = 0; index <= source.length; index += 1) {
+    if (index !== source.length && source[index] !== '\n') continue;
+    let start = lineStart;
+    let end = index;
+    while (source[start] === ' ' || source[start] === '\r') start += 1;
+    while (end > start && (source[end - 1] === ' ' || source[end - 1] === '\r')) end -= 1;
+    if (end > start) {
+      const piece = source.slice(start, end);
+      for (const span of sentenceSpans(piece)) {
+        const sentence = piece.slice(span.start, span.end);
+        if (needles.some((name) => indexOfWholeName(sentence, name) >= 0)) {
+          found.push({ sentence, start: start + span.start });
+        }
+      }
+    }
+    lineStart = index + 1;
+  }
+  return found;
+}
+
 /** Both names must be whole words in the same sentence. The evidence is that sentence, unchanged. */
 export function cooccurrenceSpan(text: string, left: string, right: string): CooccurrenceSpan | null {
   const source = text || '';
