@@ -28,6 +28,17 @@ describe('profile browser', () => {
     expect(profiles.find((item) => item.name === 'Case Binder')?.kind).toBe('Other');
   });
 
+  it('keeps one card when a comma-reversed name is the same person', () => {
+    const profiles = collectProfiles(
+      [doc({ entities: [{ name: 'Elena Vargas', type: 'Person' }, { name: 'Vargas, Elena', type: 'Person' }] })],
+      [],
+      () => ['Author'],
+      (name) => (name.toLowerCase().includes('vargas') ? 'Elena Vargas' : name)
+    );
+    expect(profiles.map((item) => item.name)).toEqual(['Elena Vargas']);
+    expect(profiles[0].titles).toEqual(['Author']);
+  });
+
   it('keeps a wiki person as a person when extraction also called them an organization', () => {
     const profiles = collectProfiles(
       [doc({ entities: [{ name: 'Elena Vargas', type: 'Org' }] })],

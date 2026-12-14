@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import type { DocumentData, ForensicWiki } from '../types';
 import type { SerializedGraphState } from '../services/GraphService';
-import { PROFILE_KINDS, collectProfiles, type ProfileKind } from '../services/graphStore/profileBrowser';
+import { PROFILE_KINDS, canonicalProfileName, collectProfiles, type ProfileKind } from '../services/graphStore/profileBrowser';
 import { readTitleTags } from '../services/graphStore/titleTags';
 import { TitleTagEditor } from './TitleTagEditor';
 
@@ -26,7 +26,12 @@ export function WikiProfileBrowser({
   const [kind, setKind] = useState<ProfileKind>('People');
   const [query, setQuery] = useState('');
   const profiles = useMemo(
-    () => collectProfiles(documents, wikis, (name) => readTitleTags(graphSerialized, name).map((tag) => tag.title)),
+    () => collectProfiles(
+      documents,
+      wikis,
+      (name) => readTitleTags(graphSerialized, name).map((tag) => tag.title),
+      (name) => canonicalProfileName(graphSerialized, name)
+    ),
     [documents, wikis, graphSerialized]
   );
   const counts = Object.fromEntries(PROFILE_KINDS.map((item) => [item, profiles.filter((profile) => profile.kind === item).length])) as Record<ProfileKind, number>;

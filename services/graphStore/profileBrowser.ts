@@ -1,4 +1,6 @@
 import type { DocumentData, ForensicWiki } from '../../types';
+import { deserializeGraph, type SerializedGraphState } from '../GraphService';
+import { normalizeEntityKey } from './entityAliases';
 
 export type ProfileKind = 'People' | 'Places' | 'Organizations' | 'Other';
 
@@ -27,14 +29,28 @@ export type ProfileEntry = {
  * One card per name. A wiki category wins over a guessed entity type so a
  * person who was also extracted as an organization stays with the wiki.
  */
+/** The graph's surviving label when this name was merged in as an alias. */
+export function canonicalProfileName(serialized: SerializedGraphState | null, name: string): string {
+  const graph = deserializeGraph(serialized);
+  if (!graph) return name.trim();
+  const key = normalizeEntityKey(name);
+  let label = name.trim();
+  graph.forEachNode((_id, attrs) => {
+    const names = [attrs.label || '', ...(attrs.aliases || [])];
+    if (attrs.label && names.some((item) => normalizeEntityKey(item) === key)) label = attrs.label;
+  });
+  return label;
+}
+
 export function collectProfiles(
   documents: Pick<DocumentData, 'entities' | 'locations'>[],
   wikis: Pick<ForensicWiki, 'name' | 'category'>[],
-  titlesFor: (name: string) => string[]
+  titlesFor: (name: string) => string[],
+  canonical: (name: string) => string = (name) => name.trim()
 ): ProfileEntry[] {
   const byName = new Map<string, { name: string; entityType?: string; wikiCategory?: string }>();
   const remember = (name: string, patch: { entityType?: string; wikiCategory?: string }) => {
-    const trimmed = name.trim();
+    const trimmed = canonical(name).trim();
     if (!trimmed) return;
     const key = trimmed.toLowerCase();
     const current = byName.get(key) || { name: trimmed };
