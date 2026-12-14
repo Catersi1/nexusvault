@@ -4,6 +4,7 @@ import { Users, User, ShieldCheck, Sparkles, DollarSign, Database, FileText, Ext
 import { ForensicWiki, DocumentData, StanceType, ForensicRelationship, PoliticalLean } from '../types';
 import type { SerializedGraphState } from '../services/GraphService';
 import { TitleTagEditor } from './TitleTagEditor';
+import { WikiProfileBrowser } from './WikiProfileBrowser';
 import { readTitleTags } from '../services/graphStore/titleTags';
 import { GeminiService } from '../services/geminiService';
 import { getLLMProvider, getOllamaModel, generateForensicWikiOllama } from '../services/ollamaService';
@@ -205,6 +206,19 @@ const IntelligenceWiki: React.FC<Props> = ({ wikis, setWikis, documents, isDarkM
                <button onClick={createManualWiki} className="w-full py-2 bg-indigo-600 text-white rounded-xl text-[10px] font-black uppercase">Create Profile</button>
              </div>
            )}
+
+           <WikiProfileBrowser
+             documents={documents}
+             wikis={wikis}
+             graphSerialized={graphSerialized}
+             onGraphChange={onGraphChange}
+             isDarkMode={isDarkMode}
+             onOpen={(name) => {
+               const wiki = wikis.find((item) => item.name === name);
+               if (wiki) setSelectedWikiId(wiki.id);
+               else addToWikiAsBlankProfile(name);
+             }}
+           />
 
            <div className="relative">
              <Search size={14} className={`absolute left-3 top-1/2 -translate-y-1/2 ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`} />
