@@ -3,6 +3,15 @@ import { createPortal } from 'react-dom'
 import { askLocal, downloadJson, downloadText, entityIndex, uid } from '../lib/workspace'
 import { entityKey } from '../lib/entityClean'
 import { deriveLinks } from '../lib/entityLinks'
+import {
+  RELATIONSHIP_KINDS,
+  inverseRelationship,
+  makeRelationship,
+  relationshipEvidence,
+  relationshipPhrase,
+  relationshipVerb,
+  sameRelationship,
+} from '../lib/relationships'
 import { PERSON_TITLE_SUGGESTIONS, tagPerson, titleForPerson } from '../lib/people'
 import {
   buildTitlePrompt,
@@ -38,7 +47,6 @@ import { askWiki, type WikiAnswer } from '../lib/askWiki'
 import { parserStatusName } from '../lib/providers'
 import type {
   ProjectState,
-  StanceType,
   WikiProfile,
   WikiRelationship,
   WorkspaceDoc,
@@ -72,7 +80,7 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
   const [reviewId, setReviewId] = useState<string | null>(null)
   const [reviewOpen, setReviewOpen] = useState(false)
   const [relationshipTarget, setRelationshipTarget] = useState('')
-  const [relationshipType, setRelationshipType] = useState<StanceType>('Neutral')
+  const [relationshipKindId, setRelationshipKindId] = useState('works-for')
   const [relationshipNotes, setRelationshipNotes] = useState('')
   /** Feedback for the relationship form, so pressing Add always produces a visible result. */
   const [relationshipNotice, setRelationshipNotice] = useState('')
@@ -326,11 +334,24 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
     const next = profiles.map((profile) => {
       const additions = linksByName.get(profile.name.toLowerCase())
       if (!additions?.length) return profile
-      const existing = new Set(profile.relationships.map((r) => `${r.target.toLowerCase()}|${r.type}`))
-      const fresh = additions.filter((r) => !existing.has(`${r.target.toLowerCase()}|${r.type}`))
-      if (!fresh.length) return profile
+      const relationships = profile.relationships.map((rel) => ({ ...rel }))
+      let grew = false
+      for (const addition of additions) {
+        const hit = relationships.find((rel) => sameRelationship(rel, addition))
+        if (hit) {
+          if (!hit.kind && addition.kind) {
+            hit.kind = addition.kind
+            hit.type = addition.type
+            grew = true
+          }
+          continue
+        }
+        relationships.push(addition)
+        grew = true
+      }
+      if (!grew) return profile
       changed = true
-      return { ...profile, relationships: [...profile.relationships, ...fresh], lastUpdated: new Date().toISOString() }
+      return { ...profile, relationships, lastUpdated: new Date().toISOString() }
     })
     return changed ? next : profiles
   }
@@ -696,32 +717,57 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
     }
     const profile = project.wikis.find((w) => w.id === profileId)
     if (!profile) return
-    const rel: WikiRelationship = {
-      target: relationshipTarget.trim(),
-      type: relationshipType,
-      notes: relationshipNotes.trim() || undefined,
+    const typed = relationshipTarget.trim()
+    const canonical = project.wikis.find((w) => entityKey(w.name) === entityKey(typed))?.name ?? typed
+    const rel = makeRelationship(canonical, relationshipKindId, relationshipNotes)
+    if (profile.relationships.some((existing) => sameRelationship(existing, rel))) {
+      setRelationshipNotice(`${relationshipPhrase(profile.name, rel)} is already on this page.`)
+      return
     }
+    const back = inverseRelationship(profile.name, rel)
+    const other = project.wikis.find((w) => entityKey(w.name) === entityKey(canonical))
     updateWiki(
-      project.wikis.map((w) =>
-        w.id === profileId ? { ...w, relationships: [...w.relationships, rel], lastUpdated: new Date().toISOString() } : w,
-      ),
+      project.wikis.map((w) => {
+        if (w.id === profileId) {
+          return { ...w, relationships: [...w.relationships, rel], lastUpdated: new Date().toISOString() }
+        }
+        if (other && w.id === other.id && !w.relationships.some((existing) => sameRelationship(existing, back))) {
+          return { ...w, relationships: [...w.relationships, back], lastUpdated: new Date().toISOString() }
+        }
+        return w
+      }),
     )
     setRelationshipTarget('')
     setRelationshipNotes('')
-    setRelationshipNotice(`Added: ${profile.name} → ${relationshipType} → ${rel.target}`)
+    setRelationshipNotice(
+      other
+        ? `Added: ${relationshipPhrase(profile.name, rel)}. Also on ${other.name}: ${relationshipVerb(back)} ${profile.name}.`
+        : `Added: ${relationshipPhrase(profile.name, rel)}. Create a page for ${canonical} to record the other side.`,
+    )
   }
 
-  const removeRelationship = (profileId: string, target: string, type: StanceType) => {
+  const removeRelationship = (profileId: string, rel: WikiRelationship) => {
+    const profile = project.wikis.find((w) => w.id === profileId)
+    if (!profile) return
+    const back = inverseRelationship(profile.name, rel)
     updateWiki(
-      project.wikis.map((w) =>
-        w.id === profileId
-          ? {
-              ...w,
-              relationships: w.relationships.filter((r) => !(r.target === target && r.type === type)),
-              lastUpdated: new Date().toISOString(),
-            }
-          : w,
-      ),
+      project.wikis.map((w) => {
+        if (w.id === profileId) {
+          return {
+            ...w,
+            relationships: w.relationships.filter((existing) => !sameRelationship(existing, rel)),
+            lastUpdated: new Date().toISOString(),
+          }
+        }
+        if (entityKey(w.name) === entityKey(rel.target)) {
+          return {
+            ...w,
+            relationships: w.relationships.filter((existing) => !sameRelationship(existing, back)),
+            lastUpdated: new Date().toISOString(),
+          }
+        }
+        return w
+      }),
     )
   }
 
@@ -779,7 +825,7 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
           profile.category,
           profile.title ?? '',
           ...profile.keySignals,
-          ...profile.relationships.map((rel) => rel.target),
+          ...profile.relationships.flatMap((rel) => [rel.target, relationshipVerb(rel), rel.notes ?? '']),
         ]
           .join(' ')
           .toLowerCase()
@@ -838,6 +884,7 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
   }
 
   const openWikiPage = (profile: WikiProfile) => {
+    setPublished(true)
     setWikiPage(profile.id)
     setWikiCategory(null)
     syncPublishedUrl(profile.id)
@@ -855,6 +902,7 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
     const found = entities.find((e) => entityKey(e.name) === entityKey(name))
     const id = createEntityProfile(found?.name ?? name, found?.type ?? 'other')
     if (id) {
+      setPublished(true)
       setWikiPage(id)
       setWikiCategory(null)
       syncPublishedUrl(id)
@@ -1434,42 +1482,47 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
                         <ul>
                           {profile.relationships.length === 0 && <li className="muted tiny">None yet.</li>}
                           {profile.relationships.map((r, i) => (
-                            <li key={`${r.target}-${r.type}-${i}`}>
+                            <li key={`${r.target}-${r.kind ?? r.type}-${i}`}>
                               <span>
-                                {profile.name} → <strong>{r.type}</strong> → {r.target}
+                                <span className="rel-verb">{relationshipVerb(r)}</span>{' '}
+                                <button type="button" className="wikilink" onClick={() => openWikiLink(r.target)}>
+                                  {r.target}
+                                </button>
                               </span>
-                              {r.notes && <span className="muted tiny">{r.notes}</span>}
-                              <button
-                                className="btn tiny ghost"
-                                onClick={() => removeRelationship(profile.id, r.target, r.type)}
-                              >
+                              {relationshipEvidence(r) && <span className="muted tiny">{relationshipEvidence(r)}</span>}
+                              <button className="btn tiny ghost" onClick={() => removeRelationship(profile.id, r)}>
                                 Remove
                               </button>
                             </li>
                           ))}
                         </ul>
                         <form className="relationship-form" onSubmit={(e) => addRelationship(profile.id, e)}>
+                          <select
+                            aria-label="Relationship"
+                            value={relationshipKindId}
+                            onChange={(e) => setRelationshipKindId(e.target.value)}
+                          >
+                            {RELATIONSHIP_KINDS.map((kind) => (
+                              <option key={kind.id} value={kind.id}>
+                                {kind.label}
+                              </option>
+                            ))}
+                          </select>
                           <input
                             value={relationshipFor === profile.id ? relationshipTarget : ''}
                             onChange={(e) => {
                               setRelationshipFor(profile.id)
                               setRelationshipTarget(e.target.value)
                             }}
-                            placeholder="Related entity"
+                            placeholder="Other page"
+                            list="wiki-page-names"
+                            aria-label="Other page in this relationship"
                           />
-                          <select
-                            value={relationshipType}
-                            onChange={(e) => setRelationshipType(e.target.value as StanceType)}
-                          >
-                            <option value="Neutral">Neutral</option>
-                            <option value="Friend">Friend</option>
-                            <option value="Opposition">Opposition</option>
-                            <option value="Pro">Pro</option>
-                          </select>
                           <input
                             value={relationshipNotes}
                             onChange={(e) => setRelationshipNotes(e.target.value)}
-                            placeholder="Notes"
+                            placeholder="Words from the document"
+                            aria-label="Words from the document"
                           />
                           {/*
                             The handler used to return silently when the name was blank, so picking a
@@ -1487,8 +1540,8 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
                             disabled={!(relationshipFor === profile.id && relationshipTarget.trim())}
                             title={
                               relationshipFor === profile.id && relationshipTarget.trim()
-                                ? `Add this ${relationshipType.toLowerCase()} relationship`
-                                : 'Type the other entity’s name first'
+                                ? `Add “${relationshipVerb(makeRelationship(relationshipTarget, relationshipKindId))}”`
+                                : 'Type the other page’s name first'
                             }
                           >
                             Add
@@ -1507,6 +1560,11 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
         </div>
       </div>
 
+      <datalist id="wiki-page-names">
+        {project.wikis.map((page) => (
+          <option key={page.id} value={page.name} />
+        ))}
+      </datalist>
       <datalist id="wiki-title-suggestions">
         {PERSON_TITLE_SUGGESTIONS.map((suggestion) => (
           <option key={suggestion} value={suggestion} />
@@ -1572,9 +1630,19 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
                     <ul className="preview-list">
                       {previewTarget.relationships.map((rel, i) => (
                         <li key={`${rel.target}-${i}`}>
-                          <strong>{rel.target}</strong>{' '}
-                          <span className="chip">{rel.type}</span>
-                          {rel.notes ? <span className="muted tiny"> — {rel.notes}</span> : null}
+                          <span className="rel-verb">{relationshipVerb(rel)}</span>{' '}
+                          <button
+                            type="button"
+                            className="wikilink"
+                            onClick={() => {
+                              const other = pageFor(rel.target)
+                              if (other) setPreviewId(other.id)
+                              else openWikiLink(rel.target)
+                            }}
+                          >
+                            {rel.target}
+                          </button>
+                          {relationshipEvidence(rel) ? <span className="muted tiny"> — {relationshipEvidence(rel)}</span> : null}
                         </li>
                       ))}
                     </ul>
@@ -1896,6 +1964,7 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
                           <ul className="pubwiki-links">
                             {wikiPageTarget.relationships.map((rel, i) => (
                               <li key={`${rel.target}-${i}`}>
+                                <span className="rel-verb">{relationshipVerb(rel)}</span>{' '}
                                 <button
                                   className={`wikilink ${pageFor(rel.target) ? '' : 'missing'}`}
                                   onClick={() => openWikiLink(rel.target)}
@@ -1906,9 +1975,8 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
                                   }
                                 >
                                   {rel.target}
-                                </button>{' '}
-                                <span className="chip">{rel.type}</span>
-                                {rel.notes ? <span className="muted tiny"> — {rel.notes}</span> : null}
+                                </button>
+                                {relationshipEvidence(rel) ? <span className="muted tiny"> — {relationshipEvidence(rel)}</span> : null}
                               </li>
                             ))}
                           </ul>
@@ -1942,13 +2010,24 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
                           <>
                             <h2>Linked from ({backlinksFor(wikiPageTarget).length})</h2>
                             <ul className="pubwiki-links">
-                              {backlinksFor(wikiPageTarget).map((other) => (
-                                <li key={other.id}>
-                                  <button className="wikilink" onClick={() => openWikiPage(other)}>
-                                    {other.name}
-                                  </button>
-                                </li>
-                              ))}
+                              {backlinksFor(wikiPageTarget).map((other) => {
+                                const rel = other.relationships.find(
+                                  (item) => entityKey(item.target) === entityKey(wikiPageTarget.name),
+                                )
+                                return (
+                                  <li key={other.id}>
+                                    <button className="wikilink" onClick={() => openWikiPage(other)}>
+                                      {other.name}
+                                    </button>
+                                    {rel ? (
+                                      <span className="muted tiny">
+                                        {' '}
+                                        {relationshipVerb(rel)} {wikiPageTarget.name}
+                                      </span>
+                                    ) : null}
+                                  </li>
+                                )
+                              })}
                             </ul>
                           </>
                         )}
@@ -2375,7 +2454,10 @@ ${group.profiles
     ${
       p.relationships.length
         ? `<ul>${p.relationships
-            .map((r) => `<li>${esc(r.target)} &mdash; ${esc(r.type)}${r.notes ? `: ${esc(r.notes)}` : ''}</li>`)
+            .map((r) => {
+              const evidence = relationshipEvidence(r)
+              return `<li>${esc(relationshipPhrase(p.name, r))}${evidence ? ` <span class="meta">(${esc(evidence)})</span>` : ''}</li>`
+            })
             .join('')}</ul>`
         : ''
     }
@@ -2461,7 +2543,7 @@ export function profileReviewItems(profile: WikiProfile, supporting: WorkspaceDo
     items.push({
       key: `rel:${rel.target}|${rel.type}`,
       kind: 'Relationship',
-      label: `${profile.name} → ${rel.type} → ${rel.target}`,
+      label: relationshipPhrase(profile.name, rel),
       detail: rel.notes,
     })
   }

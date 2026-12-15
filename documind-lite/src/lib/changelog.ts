@@ -10,6 +10,14 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    date: '2026-12-15',
+    title: 'Wiki relationships name the real connection',
+    items: [
+      'A wiki link is a defined relationship, such as works for, owns, located in, or opposes, and the other page records the inverse.',
+      'The words from the document stay attached when they say more than the defined verb. Older pages that only stored a stance still read from their note.',
+    ],
+  },
+  {
     date: '2026-12-14',
     title: 'The top status names the model that is parsing',
     items: [

@@ -1,17 +1,9 @@
 import { containsEntityKey, entityKey } from './entityClean'
+import { classifyPredicate, inverseRelationship, makeRelationship } from './relationships'
 import type { StanceType, WikiRelationship, WorkspaceDoc } from '../types'
 
-const OPPOSITION_RE = /(oppos\w*|against|rival\w*|dispute\w*|conflict\w*|enemy|adversar\w*|sues|lawsuit|owes|denies|accus\w*)/i
-const PRO_RE = /(support\w*|all(y|ies)|partner\w*|backed|endorse\w*|supplies|employs|owns|represents|manages|works for)/i
-const FRIEND_RE = /(friend\w*|famil\w*|spouse|sibling|relative\w*|colleague\w*)/i
-
 /** Coarse stance label for a document predicate; unknown predicates stay Neutral. */
-export const inferStance = (predicate: string): StanceType => {
-  if (OPPOSITION_RE.test(predicate)) return 'Opposition'
-  if (FRIEND_RE.test(predicate)) return 'Friend'
-  if (PRO_RE.test(predicate)) return 'Pro'
-  return 'Neutral'
-}
+export const inferStance = (predicate: string): StanceType => classifyPredicate(predicate).stance
 
 /**
  * Turn document relationship triples into entity↔entity links, resolved against the
@@ -35,7 +27,7 @@ export function deriveLinks(
   const add = (from: string, rel: WikiRelationship) => {
     const key = from.toLowerCase()
     const list = byName.get(key) ?? []
-    if (list.some((r) => r.target.toLowerCase() === rel.target.toLowerCase() && r.type === rel.type)) return
+    if (list.some((r) => r.target.toLowerCase() === rel.target.toLowerCase() && r.kind === rel.kind)) return
     list.push(rel)
     byName.set(key, list)
   }
@@ -44,9 +36,10 @@ export function deriveLinks(
       const subject = resolve(triple.subject)
       const object = resolve(triple.object)
       if (!subject || !object || subject.toLowerCase() === object.toLowerCase()) continue
-      const type = inferStance(triple.predicate)
-      add(subject, { target: object, type, notes: triple.predicate })
-      add(object, { target: subject, type, notes: triple.predicate })
+      const kind = classifyPredicate(triple.predicate)
+      const forward = makeRelationship(object, kind.id, triple.predicate)
+      add(subject, forward)
+      add(object, inverseRelationship(subject, forward))
     }
   }
   return byName

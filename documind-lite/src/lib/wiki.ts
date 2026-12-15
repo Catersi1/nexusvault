@@ -1,4 +1,5 @@
 import type { WikiProfile, WorkspaceDoc } from '../types'
+import { relationshipPhrase } from './relationships'
 import { docContext } from './workspace'
 
 /** Pages that still need a written summary — no body text at all. */
@@ -21,9 +22,7 @@ export function bioContext(
   supporting: WorkspaceDoc[],
   relationships: { target: string; type: string; notes?: string }[] = profile.relationships,
 ): string {
-  const relationshipLines = relationships.map(
-    (rel) => `${rel.target} — ${rel.type}${rel.notes ? ` (${rel.notes})` : ''}`,
-  )
+  const relationshipLines = relationships.map((rel) => relationshipPhrase(profile.name, rel))
   return [
     `Entity: ${profile.name} (${profile.category}${profile.title ? `, ${profile.title}` : ''})`,
     'Known signals:',

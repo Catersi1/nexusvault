@@ -67,7 +67,11 @@ export interface InformationBit {
 
 export interface WikiRelationship {
   target: string
+  /** Coarse stance kept so pages saved before kinds still load. */
   type: StanceType
+  /** Defined kind, such as "works-for". The other page stores the inverse kind. */
+  kind?: string
+  /** The document's own words, when they are more specific than the kind. */
   notes?: string
 }
 

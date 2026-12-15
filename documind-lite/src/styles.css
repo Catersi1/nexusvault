@@ -2380,6 +2380,10 @@ button.badge {
   text-decoration-style: dashed;
 }
 
+.rel-verb {
+  font-weight: 650;
+}
+
 @media (max-width: 900px) {
   .pubwiki-body {
     grid-template-columns: 1fr;
@@ -4544,7 +4548,7 @@ code {
 
 .relationship-form {
   display: grid;
-  grid-template-columns: 1fr 140px 1fr auto;
+  grid-template-columns: minmax(140px, 11rem) minmax(140px, 1fr) minmax(140px, 1fr) auto;
   gap: 6px;
   margin-top: 8px;
 }
