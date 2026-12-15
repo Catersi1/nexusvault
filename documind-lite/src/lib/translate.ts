@@ -177,7 +177,7 @@ export async function translateText(
   onProgress?: (done: number, total: number) => void,
 ): Promise<string> {
   if (!settings.useAI || !settings.model) {
-    throw new Error('Enable local AI and choose a model first.')
+    throw new Error('Turn on AI and choose a model first.')
   }
   const chunks = splitChunks(text, CHUNK_CHARS)
   if (chunks.length === 0) return ''

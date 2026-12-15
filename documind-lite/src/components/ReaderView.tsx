@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ollamaChat, type ServerMode } from '../lib/ollama'
+import { parserStatusName } from '../lib/providers'
 import { looksTagalog, translateText } from '../lib/translate'
 import { extractionGroups } from '../lib/extractionGroups'
 import type {
@@ -267,7 +268,7 @@ export function ReaderView({
         )
         setAnswer(text.trim() || 'The model returned an empty answer.')
       } catch (err) {
-        setAnswer(`Local AI could not answer: ${err instanceof Error ? err.message : 'unknown error'}`)
+        setAnswer(`${parserStatusName(settings.mode, settings.model)} could not answer: ${err instanceof Error ? err.message : 'unknown error'}`)
       } finally {
         setAsking(false)
       }
@@ -279,7 +280,7 @@ export function ReaderView({
   const translateDocument = async () => {
     if (!doc.text?.trim() || translating) return
     if (!settings.useAI || !settings.model) {
-      patch({ translationError: 'Enable local AI and choose a model first.' })
+      patch({ translationError: 'Turn on AI and choose a model first.' })
       return
     }
     setTranslating(true)
@@ -337,7 +338,13 @@ export function ReaderView({
               {doc.file.size.toLocaleString()} bytes · {pages.length} page{pages.length === 1 ? '' : 's'} ·{' '}
               {doc.text ? `${doc.text.length.toLocaleString()} chars` : 'no text'}
               {doc.ocr ? ' · OCR' : ''}
-              {doc.extraction ? ` · ${doc.extraction.mode === 'ai' ? 'AI' : 'local'}` : ''}
+              {doc.extraction
+                ? ` · ${
+                    doc.extraction.mode === 'ai'
+                      ? doc.extraction.model?.trim() || parserStatusName(settings.mode, settings.model)
+                      : 'local scan'
+                  }`
+                : ''}
               {doc.significance ? ` · ${doc.significance}` : ''}
             </p>
           </div>
@@ -874,7 +881,7 @@ export function ReaderView({
                 />
                 <div className="row">
                   <button className="btn tiny" disabled={asking}>
-                    {asking ? 'Asking…' : settings.useAI && settings.model ? 'Ask local AI' : 'Answer locally'}
+                    {asking ? 'Asking…' : settings.useAI && settings.model ? `Ask ${parserStatusName(settings.mode, settings.model)}` : 'Answer locally'}
                   </button>
                   {settings.useAI && !settings.model && (
                     <span className="muted tiny">Pick a model in the sidebar to use AI.</span>
@@ -893,7 +900,7 @@ export function ReaderView({
                       {showTranslation ? 'Show original' : 'Show translation'}
                     </button>
                     <span className="muted tiny">
-                      {doc.translatedAt ? new Date(doc.translatedAt).toLocaleString() : 'Local AI'}
+                      {doc.translatedAt ? new Date(doc.translatedAt).toLocaleString() : parserStatusName(settings.mode, settings.model)}
                     </span>
                   </div>
                   <div className="translation-grid">
@@ -921,8 +928,8 @@ export function ReaderView({
                 <>
                   <p className="muted tiny">
                     {looksTagalog(doc.text ?? '')
-                      ? 'Tagalog detected. Translate to English with local AI.'
-                      : 'Translate this document to English with local AI.'}
+                      ? `Tagalog detected. Translate to English with ${parserStatusName(settings.mode, settings.model)}.`
+                      : `Translate this document to English with ${parserStatusName(settings.mode, settings.model)}.`}
                   </p>
                   <button className="btn tiny" onClick={translateDocument} disabled={translating}>
                     {translating

@@ -2307,6 +2307,7 @@ export default function App() {
           onVerifyDoc={verifyDoc}
           onUnverifyDoc={unverifyDoc}
           focusDoc={focusDoc}
+          parserName={who}
         />
       ) : tab === 'timeline' ? (
         <TimelineView

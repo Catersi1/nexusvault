@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { askLocal, docContext, downloadJson } from '../lib/workspace'
+import { parserStatusName } from '../lib/providers'
 import { entityKey } from '../lib/entityClean'
 import { caseStats, evidenceFor, type EvidenceHit } from '../lib/caseGraph'
 import type { ProjectState, WorkspaceDoc, WorkspaceSettings } from '../types'
@@ -126,7 +127,10 @@ export function CaseLogicView({ docs, project, setProject, settings }: Props) {
         'You are an investigative case analyst. Synthesize a clear working hypothesis from the facts, actors, and document evidence. Identify supporting evidence, contradictions, and the next checks. Do not invent facts that are not in the context.',
         `Synthesize the case.\n\n${context}`,
       )
-      setSynthesis(generated.trim() || 'No local model answer was available. Add facts and actors from the vault, then try again.')
+      setSynthesis(
+        generated.trim() ||
+          `${parserStatusName(settings.mode, settings.model)} did not return an answer. Add facts and actors from the vault, then try again.`,
+      )
       if (generated.trim()) {
         updateLogic({ aiHypothesis: generated.trim() })
       }

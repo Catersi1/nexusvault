@@ -1,4 +1,5 @@
 import type { WikiProfile, WorkspaceDoc, WorkspaceSettings } from '../types'
+import { parserStatusName } from './providers'
 import { askLocal } from './workspace'
 
 /**
@@ -156,11 +157,12 @@ export function citedRefs(answer: string, evidenceCount: number): number[] {
 }
 
 /** Used when the model is off, slow, or empty: the reader still gets the evidence we found. */
-export function localAnswer(evidence: Evidence[]): string {
+export function localAnswer(evidence: Evidence[], who?: string): string {
   if (evidence.length === 0) return 'Nothing in this vault matches the question yet.'
   const top = evidence[0]
   const where = top.page && top.page === top.file ? `the page “${top.page}”` : `“${top.file}”`
-  return `The local model did not answer. The closest evidence is in ${where}: ${top.text}`
+  const lead = who?.trim() ? `${who.trim()} did not answer.` : 'No model answer is available.'
+  return `${lead} The closest evidence is in ${where}: ${top.text}`
 }
 
 export interface WikiAnswer {
@@ -198,12 +200,24 @@ export async function askWiki(
       })
     ).trim()
     if (!text) {
-      return { answer: localAnswer(evidence), evidence, cited: [], source: 'local', reason: 'the model returned nothing' }
+      return {
+        answer: localAnswer(evidence, parserStatusName(settings.mode, settings.model)),
+        evidence,
+        cited: [],
+        source: 'local',
+        reason: 'the model returned nothing',
+      }
     }
     return { answer: text, evidence, cited: citedRefs(text, evidence.length), source: 'model' }
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'the model call failed'
-    return { answer: localAnswer(evidence), evidence, cited: [], source: 'local', reason }
+    return {
+      answer: localAnswer(evidence, parserStatusName(settings.mode, settings.model)),
+      evidence,
+      cited: [],
+      source: 'local',
+      reason,
+    }
   }
 }
 

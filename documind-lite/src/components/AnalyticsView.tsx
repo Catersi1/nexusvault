@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { ollamaChat, type ServerMode } from '../lib/ollama'
+import { parserStatusName } from '../lib/providers'
 import { topWords } from '../lib/textStats'
 import type {
   DocTimelineEvent,
@@ -302,7 +303,9 @@ export function AnalysisView({
         )
         setDeepAnswer(answer.trim() || 'The model returned an empty answer.')
       } catch (e) {
-        setDeepAnswer(`Local AI could not scan this document: ${e instanceof Error ? e.message : 'unknown error'}`)
+        setDeepAnswer(
+          `${parserStatusName(settings.mode, settings.model)} could not scan this document: ${e instanceof Error ? e.message : 'unknown error'}`,
+        )
       } finally {
         setDeepLoading(false)
       }
@@ -559,7 +562,9 @@ export function AnalysisView({
                 {deepLoading ? 'Scanning…' : 'Deep scan'}
               </button>
               <span className="muted tiny">
-                {settings.useAI && settings.model ? 'Local AI scan' : 'Local pattern scan'}
+                {settings.useAI && settings.model
+                  ? `${parserStatusName(settings.mode, settings.model)} scan`
+                  : 'Pattern scan'}
               </span>
             </div>
             {deepAnswer && <pre className="answer">{deepAnswer}</pre>}
@@ -773,7 +778,7 @@ export function AnalysisView({
             </form>
             {extractedFacts.length === 0 && selectedFacts.length === 0 && (
               <p className="muted tiny">
-                Nothing captured from this document yet. Parse it (local scan or local AI), or add a fact yourself.
+                Nothing captured from this document yet. Parse it, or add a fact yourself.
               </p>
             )}
             {extractedFacts.length > 0 && (

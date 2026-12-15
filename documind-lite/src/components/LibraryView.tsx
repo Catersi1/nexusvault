@@ -55,13 +55,14 @@ const snapshot = (doc: LibraryDoc): [string, string][] => {
   return items.slice(0, 4)
 }
 
-const statusInfo = (doc: LibraryDoc): { label: string; tone: string } => {
+const statusInfo = (doc: LibraryDoc, parserName: string): { label: string; tone: string } => {
   if (doc.status === 'reading') return { label: 'Reading…', tone: 'reading' }
   if (doc.status === 'analyzing')
-    return { label: `Running AI… ${Math.round(doc.aiProgress ?? 0)}%`, tone: 'analyzing' }
+    return { label: `Running ${parserName}… ${Math.round(doc.aiProgress ?? 0)}%`, tone: 'analyzing' }
   if (doc.status === 'error') return { label: 'Could not read', tone: 'error' }
-  if (doc.pendingAi) return { label: 'AI queued…', tone: 'analyzing' }
-  if (doc.extraction?.mode === 'ai') return { label: 'Done with AI', tone: 'ai' }
+  if (doc.pendingAi) return { label: `Queued for ${parserName}`, tone: 'analyzing' }
+  if (doc.extraction?.mode === 'ai')
+    return { label: `Done with ${doc.extraction.model?.trim() || parserName}`, tone: 'ai' }
   return { label: 'Local scan only', tone: 'local' }
 }
 
@@ -77,6 +78,7 @@ export function LibraryView({
   onVerifyDoc,
   onUnverifyDoc,
   focusDoc,
+  parserName = 'the selected model',
 }: {
   docs: LibraryDoc[]
   onAnalyze: (id: string) => void
@@ -89,6 +91,8 @@ export function LibraryView({
   onVerifyDoc: (id: string) => void
   onUnverifyDoc: (id: string) => void
   focusDoc?: string
+  /** "Grok · grok-4.7" — the model this library will run, named on every AI status. */
+  parserName?: string
 }) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
@@ -298,7 +302,7 @@ export function LibraryView({
           </div>
 
           {filtered.map((doc) => {
-            const status = statusInfo(doc)
+            const status = statusInfo(doc, parserName)
             const items = snapshot(doc)
             const ocrPercent =
               doc.extraction?.ocrConfidence != null ? Math.round(doc.extraction.ocrConfidence) : null
@@ -388,8 +392,8 @@ export function LibraryView({
                     title={
                       doc.text
                         ? doc.extraction?.mode === 'ai'
-                          ? 'Re-run with local AI'
-                          : 'Run with local AI'
+                          ? `Re-run with ${parserName}`
+                          : `Run with ${parserName}`
                         : 'Read the document first'
                     }
                   >
@@ -432,11 +436,11 @@ export function LibraryView({
                   <p className="muted tiny">Selected document</p>
                   <h3>{selected.file.name}</h3>
                   <p className="muted tiny">
-                    <span className={`pill ${statusInfo(selected).tone}`}>{statusInfo(selected).label}</span>{' '}
+                    <span className={`pill ${statusInfo(selected, parserName).tone}`}>{statusInfo(selected, parserName).label}</span>{' '}
                     {fmtBytes(selected.file.size)} · {fmtDate(selected.createdAt)} ·{' '}
                     {selected.text ? `${selected.text.length.toLocaleString()} chars` : 'not read'} ·{' '}
                     {selected.extraction?.mode === 'ai'
-                      ? 'local AI'
+                      ? `parsed with ${selected.extraction.model?.trim() || parserName}`
                       : selected.extraction
                         ? 'local scan'
                         : 'not analyzed'}
@@ -502,10 +506,10 @@ export function LibraryView({
                 <p className="muted">Reading this document…</p>
               )}
               {selected.status === 'analyzing' && (
-                <p className="muted">Running local AI…</p>
+                <p className="muted">Running {parserName}…</p>
               )}
               {selected.status === 'done' && selected.pendingAi && (
-                <p className="muted">Queued for local AI — it will run automatically.</p>
+                <p className="muted">Queued for {parserName} — it will run automatically.</p>
               )}
 
               {selected.extraction ? (
@@ -574,7 +578,7 @@ export function LibraryView({
                   <h4>Not analyzed yet</h4>
                   <p>
                     {selected.text
-                      ? 'The text is available. Run local AI for a fuller extraction, or use the local scan data if present.'
+                      ? `The text is available. Run ${parserName} for a fuller extraction, or use the local scan if it is already there.`
                       : 'This file has not been read yet.'}
                   </p>
                   {selected.text && (

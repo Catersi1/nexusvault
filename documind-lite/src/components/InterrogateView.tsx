@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { askLocal, docContext, downloadJson, uid } from '../lib/workspace'
+import { parserStatusName } from '../lib/providers'
 import type { ProjectState, WorkspaceDoc, WorkspaceSettings } from '../types'
 
 interface Props {
@@ -19,6 +20,7 @@ const PRESETS = [
 export function InterrogateView({ docs, project, setProject, settings }: Props) {
   const [question, setQuestion] = useState('')
   const [busy, setBusy] = useState(false)
+  const who = parserStatusName(settings.mode, settings.model)
 
   const turns = project.interrogateTurns
 
@@ -34,7 +36,7 @@ export function InterrogateView({ docs, project, setProject, settings }: Props) 
       }
     }
     hits.sort((a, b) => b.score - a.score || a.fileName.localeCompare(b.fileName))
-    if (hits.length === 0) return 'No local sentence matched that question. Try broader keywords or enable local AI.'
+    if (hits.length === 0) return 'No sentence in the documents matched that question. Try broader keywords or turn on AI.'
     return hits.slice(0, 6).map((h) => `${h.fileName}: ${h.text}`).join('\n\n')
   }
 
@@ -62,16 +64,16 @@ export function InterrogateView({ docs, project, setProject, settings }: Props) 
         )
         if (generated.trim()) {
           answer = generated.trim()
-          source = 'Local AI'
+          source = who
         }
       }
       if (!answer) {
         answer = localAnswer(q)
-        source = 'Local search'
+        source = 'Keyword search'
       }
     } catch (e) {
-      answer = `Local AI could not answer: ${e instanceof Error ? e.message : 'unknown error'}`
-      source = 'Local AI error'
+      answer = `${who} could not answer: ${e instanceof Error ? e.message : 'unknown error'}`
+      source = who
     } finally {
       setBusy(false)
     }
@@ -101,7 +103,8 @@ export function InterrogateView({ docs, project, setProject, settings }: Props) 
           <div>
             <h4>Interrogate the Vault</h4>
             <span className="muted tiny">
-              {docs.length} documents · {turns.length} question{turns.length === 1 ? '' : 's'} · local answers only
+              {docs.length} documents · {turns.length} question{turns.length === 1 ? '' : 's'} ·{' '}
+              {settings.useAI && settings.model ? who : 'keyword search'}
             </span>
           </div>
           <div className="row">
@@ -126,7 +129,7 @@ export function InterrogateView({ docs, project, setProject, settings }: Props) 
               {busy ? 'Interrogating…' : 'Ask'}
             </button>
             <span className="muted tiny">
-              {settings.useAI && settings.model ? 'Local AI is ready' : 'Local keyword search (enable AI for fuller answers)'}
+              {settings.useAI && settings.model ? `${who} is ready` : 'Keyword search (turn on AI for fuller answers)'}
             </span>
           </div>
         </form>

@@ -4,7 +4,7 @@ import { FEATURE_AREAS, featureCount, offlineFeatureCount } from '../lib/feature
 import { buildFeatureGuidePdf, guideFileName, stamp } from '../lib/guide'
 import { downloadPdf } from '../lib/pdf'
 import { fmtBytes } from '../lib/util'
-import { AI_PROVIDERS, cloudKey, providerByMode, useProviderLabel } from '../lib/providers'
+import { AI_PROVIDERS, cloudKey, parserStatusName, providerByMode, useProviderLabel } from '../lib/providers'
 import type { ServerMode } from '../lib/ollama'
 import { CHUNK_CHARS, costEstimates, fmtTokens, projectMonth, projectUsage } from '../lib/usage'
 import { loadStoredDocs } from '../lib/vault'
@@ -580,7 +580,10 @@ export function SettingsView({
                   {autoTranslateTagalog ? 'On' : 'Off'}
                 </button>
               </li>
-              <li><span>Reader translation</span><b>Local AI → English</b></li>
+              <li>
+                <span>Reader translation</span>
+                <b>{parserStatusName(settings.mode, settings.model)} → English</b>
+              </li>
               <li><span>Target language</span><b>English</b></li>
             </ul>
             <p className="muted tiny">

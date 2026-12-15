@@ -33,6 +33,7 @@ import { revisionDiffers, revisionLabel, revisionSource, revisionToPatch, record
 import { loadRevisions as listRevisions, type WikiRevision } from '../lib/vault'
 import { bioContext, mentionedWith, pagesNeedingBio } from '../lib/wiki'
 import { askWiki, type WikiAnswer } from '../lib/askWiki'
+import { parserStatusName } from '../lib/providers'
 import type {
   ProjectState,
   StanceType,
@@ -870,7 +871,7 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
               className="btn small"
               onClick={() => void writeUpAll()}
               disabled={pagesNeedingBio(project.wikis).length === 0 || Boolean(writeUp)}
-              title="Ask the local model to write a short summary for every page that has none yet"
+              title={`Ask ${parserStatusName(settings.mode, settings.model)} to write a short summary for every page that has none yet`}
             >
               {writeUp
                 ? `Writing up ${writeUp.done}/${writeUp.total}…`
@@ -1018,7 +1019,7 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
             <span className="parse-track">
               <span style={{ width: `${Math.round((writeUp.done / Math.max(1, writeUp.total)) * 100)}%` }} />
             </span>
-            <span className="muted tiny">with {settings.model || 'the local model'}</span>
+            <span className="muted tiny">with {parserStatusName(settings.mode, settings.model)}</span>
             <button className="btn tiny ghost" onClick={() => (writeUpStop.current = true)}>
               Stop
             </button>
