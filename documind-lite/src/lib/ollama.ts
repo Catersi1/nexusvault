@@ -1,5 +1,6 @@
 import type { Extraction, KeyValue, Relationship } from '../types'
 import { cleanEntityValue as canonicalClean, entityKey, refineEntityList } from './entityClean'
+import { providerByMode } from './providers'
 import { dedupe } from './util'
 
 export interface ModelInfo {
@@ -7,32 +8,44 @@ export interface ModelInfo {
   size: number
 }
 
-export type ServerMode = 'ollama' | 'openai' | 'deepseek'
+export type ServerMode = 'ollama' | 'openai' | 'deepseek' | 'grok'
 
 /**
- * The DeepSeek key lives here for the life of the page, put there from Settings. It is never written
- * into a file by this app: it goes from the browser to the app's own server on this machine, which
- * adds it to the request to DeepSeek. The server also accepts DEEPSEEK_API_KEY from the environment.
+ * Cloud keys live here for the life of the page, put there from Settings. They are never written
+ * into a file by this app: each one goes from the browser to this app's own server, which adds it
+ * to the request. DeepSeek and Grok keep separate keys. The server also accepts DEEPSEEK_API_KEY
+ * or XAI_API_KEY from the environment when the browser sends none.
  */
-let deepseekKey = ''
-export const setDeepseekKey = (key: string | undefined) => {
-  deepseekKey = (key ?? '').trim()
+const cloudKeys: Partial<Record<ServerMode, string>> = {}
+export const setCloudKey = (mode: ServerMode, key: string | undefined) => {
+  cloudKeys[mode] = (key ?? '').trim()
 }
-export const hasDeepseekKey = () => deepseekKey.length > 0
+export const setDeepseekKey = (key: string | undefined) => setCloudKey('deepseek', key)
+export const setGrokKey = (key: string | undefined) => setCloudKey('grok', key)
+export const hasDeepseekKey = () => Boolean(cloudKeys.deepseek)
+export const hasGrokKey = () => Boolean(cloudKeys.grok)
 
-/** DeepSeek is reached through the app's own server, so the key never crosses origins in the page. */
-const DEEPSEEK_PROXY = '/api/deepseek'
+/** Cloud providers are reached through this app's server, so the key never calls the vendor from the page. */
+const usesChatApi = (mode: ServerMode | undefined): boolean =>
+  mode === 'openai' || Boolean(mode && providerByMode(mode).proxyPath)
 
 /** The base to call for a mode, and the headers that go with it. */
-const endpoointFor = (baseUrl: string, mode: ServerMode | undefined) =>
-  mode === 'deepseek' ? DEEPSEEK_PROXY : baseUrl.replace(/\/+$/, '')
+const endpoointFor = (baseUrl: string, mode: ServerMode | undefined) => {
+  const proxy = mode ? providerByMode(mode).proxyPath : undefined
+  return proxy ?? baseUrl.replace(/\/+$/, '')
+}
 
-const authFor = (mode: ServerMode | undefined): Record<string, string> =>
-  mode === 'deepseek' && deepseekKey ? { Authorization: `Bearer ${deepseekKey}` } : {}
+const authFor = (mode: ServerMode | undefined): Record<string, string> => {
+  const key = mode ? cloudKeys[mode] : ''
+  return key ? { Authorization: `Bearer ${key}` } : {}
+}
 
 /** What to call the server in an error message, so a failure names the right thing. */
-export const serverLabel = (mode: ServerMode | undefined): string =>
-  mode === 'deepseek' ? 'DeepSeek' : mode === 'openai' ? 'LM Studio' : 'Ollama'
+export const serverLabel = (mode: ServerMode | undefined): string => {
+  if (!mode) return 'server'
+  if (mode === 'openai') return 'LM Studio'
+  return providerByMode(mode).name.replace(/ API$/, '')
+}
 
 const SYSTEM_EXTRACT = `You extract structured fields from document text.
 
@@ -483,7 +496,7 @@ function chunkText(text: string, size = 3500, overlap = 450): string[] {
 
 export async function listModels(baseUrl: string, mode: ServerMode = 'ollama'): Promise<ModelInfo[]> {
   const base = endpoointFor(baseUrl, mode)
-  if (mode === 'openai' || mode === 'deepseek') {
+  if (usesChatApi(mode)) {
     const res = await fetch(`${base}/v1/models`, { cache: 'no-store', headers: { ...authFor(mode) } })
     if (!res.ok) throw new Error(`${serverLabel(mode)} responded with ${res.status}`)
     const data = (await res.json()) as { data?: { id?: string }[] }
@@ -514,8 +527,9 @@ export async function ollamaChat(
     { role: 'user', content: user },
   ]
 
-  if (opts.mode === 'openai' || opts.mode === 'deepseek') {
-    const call = async () => {
+  if (usesChatApi(opts.mode)) {
+    const provider = opts.mode ? providerByMode(opts.mode) : undefined
+    const call = async (extra: Record<string, unknown>) => {
       const res = await fetch(`${base}/v1/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authFor(opts.mode) },
@@ -524,8 +538,7 @@ export async function ollamaChat(
           messages,
           temperature: 0.1,
           max_tokens: maxTokens,
-          // LM Studio honours this; DeepSeek rejects fields it does not know.
-          ...(opts.mode === 'openai' ? { chat_template_kwargs: { enable_thinking: false } } : {}),
+          ...extra,
         }),
         signal: opts.signal,
       })
@@ -533,8 +546,8 @@ export async function ollamaChat(
         const detail = await res.text().catch(() => '')
         const hint =
           res.status === 401
-            ? opts.mode === 'deepseek'
-              ? ' — check the DeepSeek API key in Settings.'
+            ? provider?.cloud
+              ? ` — check the ${provider.keyLabel ?? provider.name + ' key'} in Settings.`
               : ' — check the server.'
             : ''
         throw new Error(`${serverLabel(opts.mode)} responded with ${res.status}${hint}${detail ? `: ${detail.slice(0, 200)}` : ''}`)
@@ -545,7 +558,23 @@ export async function ollamaChat(
       const message = data.choices?.[0]?.message
       return message?.content?.trim() || message?.reasoning_content?.trim() || ''
     }
-    return await call()
+    // LM Studio can be told to skip chain-of-thought. Grok's flagship reasons by default, which
+    // spends the output budget before the JSON arrives, so a document parse asks it to answer low
+    // and retries once if that field is refused.
+    const extra =
+      opts.mode === 'openai'
+        ? { chat_template_kwargs: { enable_thinking: false } }
+        : opts.mode === 'grok'
+          ? { reasoning_effort: 'low' }
+          : {}
+    try {
+      return await call(extra)
+    } catch (error) {
+      if (opts.mode === 'grok' && error instanceof Error && /reasoning_effort/i.test(error.message)) {
+        return await call({})
+      }
+      throw error
+    }
   }
 
   const res = await fetch(`${base}/api/chat`, {

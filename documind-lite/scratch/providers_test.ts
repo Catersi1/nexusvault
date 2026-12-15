@@ -21,18 +21,29 @@ function checkTrue(name: string, value: unknown, detail = '') {
   if (!ok) failures += 1
 }
 
-const MODES: ServerMode[] = ['ollama', 'openai', 'deepseek']
+const MODES: ServerMode[] = ['ollama', 'openai', 'deepseek', 'grok']
 
 check('every provider mode is listed once', AI_PROVIDERS.map((p) => p.mode), MODES)
 checkTrue(
   'labels are unique',
   new Set(AI_PROVIDERS.map((p) => p.label)).size === AI_PROVIDERS.length,
 )
-checkTrue(
-  'only DeepSeek is a cloud provider',
-  AI_PROVIDERS.filter((p) => p.cloud).map((p) => p.mode).join() === 'deepseek',
+check(
+  'cloud providers are DeepSeek and Grok',
+  AI_PROVIDERS.filter((p) => p.cloud).map((p) => p.mode),
+  ['deepseek', 'grok'],
 )
 check('DeepSeek’s address is fixed', defaultProviderUrl('deepseek'), 'https://api.deepseek.com')
+check('Grok’s address is fixed', defaultProviderUrl('grok'), 'https://api.x.ai')
+check('Grok parses with the current flagship by default', providerByMode('grok').defaultModel, 'grok-4.7')
+check(
+  'Grok offers its text models before the server answers',
+  providerByMode('grok').knownModels,
+  ['grok-4.7', 'grok-4.6', 'grok-4.5'],
+)
+check('Grok is reached through this app', providerByMode('grok').proxyPath, '/api/grok')
+check('Grok keeps its own key', providerByMode('grok').keyField, 'grokKey')
+check('DeepSeek keeps its own key', providerByMode('deepseek').keyField, 'apiKey')
 check('Ollama stays on this machine', defaultProviderUrl('ollama'), 'http://127.0.0.1:11434')
 checkTrue(
   'a cloud provider’s label says so',
@@ -75,7 +86,7 @@ for (const file of screens) {
   checkTrue(`${file} renders AI_PROVIDERS`, text.includes('AI_PROVIDERS.map'))
   checkTrue(
     `${file} does not hardcode a provider option`,
-    !/<option[^>]*value="(ollama|openai|deepseek)"/.test(text),
+    !/<option[^>]*value="(ollama|openai|deepseek|grok)"/.test(text),
     'a hardcoded option can omit a provider the other screen still offers',
   )
 }
@@ -83,8 +94,8 @@ for (const file of screens) {
 const feature = allFeatures().find((item) => item.name === 'AI provider')
 checkTrue('the inventory describes the shared provider list', Boolean(feature))
 checkTrue(
-  'the inventory names DeepSeek and Ollama together',
-  Boolean(feature && /DeepSeek/.test(feature.what) && /Ollama/.test(feature.what)),
+  'the inventory names Grok, DeepSeek and Ollama together',
+  Boolean(feature && /Grok/.test(feature.what) && /DeepSeek/.test(feature.what) && /Ollama/.test(feature.what)),
 )
 
 console.log(failures === 0 ? '\nPASS: AI providers' : `\n${failures} FAILURES`)

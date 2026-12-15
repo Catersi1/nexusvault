@@ -11,6 +11,15 @@ export interface ChangeEntry {
 export const CHANGELOG: ChangeEntry[] = [
   {
     date: '2026-12-14',
+    title: 'Grok can parse documents',
+    items: [
+      'Grok is a choice in AI settings, on the Extract page and in Settings, next to Ollama, LM Studio and DeepSeek.',
+      'Picking it parses documents with the same extractor the local models use. It is asked to answer directly, so a development run does not wait on a long chain of thought.',
+      'The Grok key is separate from the DeepSeek key. It stays in this browser and is passed to xAI by your own server — it is never written to a file, and vault backups do not contain it.',
+    ],
+  },
+  {
+    date: '2026-12-14',
     title: 'The AI provider you pick is the one the Extract page shows',
     items: [
       'DeepSeek was missing from the server menu on the Extract page, so that menu could show Ollama while the app was actually calling DeepSeek. Extract and Settings now share one list.',

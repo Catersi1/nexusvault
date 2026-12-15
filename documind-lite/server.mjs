@@ -8,11 +8,23 @@ const root = path.dirname(fileURLToPath(import.meta.url))
 const dist = path.join(root, 'dist')
 const lmBase = process.env.LM_BASE_URL ?? 'http://127.0.0.1:1234'
 /**
- * The OpenAI-compatible cloud API a user may switch to in Settings. The key is never written to a
- * file by this app: the browser holds it and sends it with each call, or it can be supplied here as
- * DEEPSEEK_API_KEY for a machine that prefers environment configuration.
+ * Cloud APIs a user may switch to in Settings. The key is never written to a file by this app: the
+ * browser holds it and sends it with each call, or it can be supplied here as an environment
+ * variable for a machine that prefers that. The upstream host is fixed per route, so neither route
+ * can be aimed at some other server.
  */
-const deepseekBase = process.env.DEEPSEEK_BASE_URL ?? 'https://api.deepseek.com'
+const cloudUpstreams = {
+  '/api/deepseek': {
+    base: process.env.DEEPSEEK_BASE_URL ?? 'https://api.deepseek.com',
+    envKeys: ['DEEPSEEK_API_KEY'],
+    name: 'DeepSeek',
+  },
+  '/api/grok': {
+    base: process.env.GROK_BASE_URL ?? 'https://api.x.ai',
+    envKeys: ['XAI_API_KEY', 'GROK_API_KEY'],
+    name: 'Grok',
+  },
+}
 const port = Number(process.env.PORT ?? 4175)
 const host = process.env.HOST ?? '0.0.0.0'
 
@@ -64,21 +76,21 @@ const proxyLm = async (req, res, url) => {
 }
 
 /**
- * Proxy to DeepSeek, the one cloud provider the app can be pointed at. The upstream host is fixed
- * here rather than taken from the request, so this route cannot be used to reach anything else. The
- * key is forwarded from the caller, or read from the environment when the caller has none.
+ * Proxy to one fixed cloud host. The path after the route prefix is appended to that host and
+ * nothing else, so the route cannot be used to reach an arbitrary URL. The key is forwarded from
+ * the caller, or read from the environment when the caller has none.
  */
-const proxyDeepseek = async (req, res, url) => {
-  const key =
-    (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '').trim() ||
-    (process.env.DEEPSEEK_API_KEY ?? '').trim()
+const proxyCloud = async (req, res, url, prefix) => {
+  const spec = cloudUpstreams[prefix]
+  const fromEnv = spec.envKeys.map((name) => (process.env[name] ?? '').trim()).find(Boolean) ?? ''
+  const key = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '').trim() || fromEnv
   if (!key) {
     res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' })
-    res.end(JSON.stringify({ error: { message: 'No DeepSeek API key. Add one in Settings on this machine.' } }))
+    res.end(JSON.stringify({ error: { message: `No ${spec.name} API key. Add one in Settings on this machine.` } }))
     return
   }
-  const path = url.pathname.slice('/api/deepseek'.length) || '/v1/models'
-  const target = deepseekBase.replace(/\/+$/, '') + path + url.search
+  const rest = url.pathname.slice(prefix.length) || '/v1/models'
+  const target = spec.base.replace(/\/+$/, '') + rest + url.search
   const headers = {
     'Content-Type': req.headers['content-type'] ?? 'application/json',
     Authorization: `Bearer ${key}`,
@@ -90,7 +102,7 @@ const proxyDeepseek = async (req, res, url) => {
     res.writeHead(upstream.status, {
       'Content-Type': upstream.headers.get('content-type') ?? 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
-      'X-Documind-Upstream': deepseekBase,
+      'X-Documind-Upstream': spec.base,
     })
     if (upstream.body) {
       for await (const chunk of upstream.body) res.write(chunk)
@@ -98,7 +110,7 @@ const proxyDeepseek = async (req, res, url) => {
     res.end()
   } catch (error) {
     res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' })
-    res.end(JSON.stringify({ error: { message: `Could not reach ${deepseekBase}: ${error?.message ?? 'unknown error'}` } }))
+    res.end(JSON.stringify({ error: { message: `Could not reach ${spec.base}: ${error?.message ?? 'unknown error'}` } }))
   }
 }
 
@@ -259,8 +271,11 @@ const server = http.createServer(async (req, res) => {
       return
     }
 
-    if (url.pathname === '/api/deepseek' || url.pathname.startsWith('/api/deepseek/')) {
-      await proxyDeepseek(req, res, url)
+    const cloudPrefix = Object.keys(cloudUpstreams).find(
+      (prefix) => url.pathname === prefix || url.pathname.startsWith(`${prefix}/`),
+    )
+    if (cloudPrefix) {
+      await proxyCloud(req, res, url, cloudPrefix)
       return
     }
 

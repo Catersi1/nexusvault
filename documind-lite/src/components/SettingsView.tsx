@@ -4,7 +4,8 @@ import { FEATURE_AREAS, featureCount, offlineFeatureCount } from '../lib/feature
 import { buildFeatureGuidePdf, guideFileName, stamp } from '../lib/guide'
 import { downloadPdf } from '../lib/pdf'
 import { fmtBytes } from '../lib/util'
-import { AI_PROVIDERS } from '../lib/providers'
+import { AI_PROVIDERS, cloudKey, providerByMode, useProviderLabel } from '../lib/providers'
+import type { ServerMode } from '../lib/ollama'
 import { CHUNK_CHARS, costEstimates, fmtTokens, projectMonth, projectUsage } from '../lib/usage'
 import { loadStoredDocs } from '../lib/vault'
 import type { ProjectState, WorkspaceDoc, WorkspaceSettings } from '../types'
@@ -27,9 +28,15 @@ interface Props {
   onImportFile: (file: File) => void
   onClearAll: () => void
   onRefreshModels: () => void
-  onProviderChange: (patch: { mode?: 'ollama' | 'openai' | 'deepseek'; baseUrl?: string; useAI?: boolean; apiKey?: string }) => void
+  onProviderChange: (patch: {
+    mode?: ServerMode
+    baseUrl?: string
+    useAI?: boolean
+    apiKey?: string
+    grokKey?: string
+  }) => void
   /** Switching provider here must move the endpoint too, exactly as the Extract sidebar does. */
-  onModeChange: (mode: 'ollama' | 'openai' | 'deepseek') => void
+  onModeChange: (mode: ServerMode) => void
   /** What the live server check last found, shown here as well as in the header. */
   serverStatus: { state: 'checking' | 'live' | 'offline'; label: string; detail: string; at: number }
   theme: 'paper' | 'ink'
@@ -179,7 +186,11 @@ export function SettingsView({
         characters: chars,
         entities,
         located: project.locations.length,
-        provider: settings.mode === 'deepseek' ? 'DeepSeek API' : settings.mode === 'openai' ? 'LM Studio (local)' : 'Ollama (local)',
+        provider: providerByMode(settings.mode).cloud
+          ? providerByMode(settings.mode).name
+          : settings.mode === 'openai'
+            ? 'LM Studio (local)'
+            : 'Ollama (local)',
         model: settings.model,
         appOrigin: window.location.origin,
       })
@@ -210,8 +221,8 @@ export function SettingsView({
           <div>
             <h4>Settings &amp; Vault Health</h4>
             <span className="muted tiny">
-              {settings.mode === 'deepseek'
-                ? 'Files parsed here · DeepSeek API opt-in · no account on this app'
+              {providerByMode(settings.mode).cloud
+                ? `Files parsed here · ${providerByMode(settings.mode).name} opt-in · no account on this app`
                 : 'Local-first · v1.0 · Ollama/LM Studio optional · no account or cloud'}
             </span>
           </div>
@@ -393,7 +404,7 @@ export function SettingsView({
                   className="tiny-select"
                   value={settings.mode}
                   aria-label="AI server"
-                  onChange={(e) => onModeChange(e.target.value as 'ollama' | 'openai' | 'deepseek')}
+                  onChange={(e) => onModeChange(e.target.value as ServerMode)}
                 >
                   {AI_PROVIDERS.map((provider) => (
                     <option key={provider.mode} value={provider.mode}>
@@ -410,29 +421,36 @@ export function SettingsView({
                   value={settings.baseUrl}
                   aria-label="AI endpoint"
                   placeholder="http://127.0.0.1:1234"
-                  readOnly={settings.mode === 'deepseek'}
+                  readOnly={providerByMode(settings.mode).cloud}
                   onChange={(e) => onProviderChange({ baseUrl: e.target.value })}
                 />
               </li>
-              {settings.mode === 'deepseek' && (
+              {providerByMode(settings.mode).cloud && providerByMode(settings.mode).keyField && (
                 <>
                   <li>
-                    <span>DeepSeek API key</span>
+                    <span>{providerByMode(settings.mode).keyLabel}</span>
                     <input
                       className="tiny-text"
                       type="password"
-                      value={settings.apiKey ?? ''}
-                      aria-label="DeepSeek API key"
+                      value={settings[providerByMode(settings.mode).keyField!] ?? ''}
+                      aria-label={providerByMode(settings.mode).keyLabel}
                       placeholder="sk-…"
                       autoComplete="off"
                       spellCheck={false}
-                      onChange={(e) => onProviderChange({ apiKey: e.target.value })}
+                      onChange={(e) => {
+                        const field = providerByMode(settings.mode).keyField
+                        if (!field) return
+                        if (field === 'grokKey') onProviderChange({ grokKey: e.target.value })
+                        else onProviderChange({ apiKey: e.target.value })
+                      }}
                     />
                   </li>
                   <li>
                     <span>Key status</span>
-                    <b className={(settings.apiKey ?? '').trim() ? 'audit-ok' : 'audit-bad'}>
-                      {(settings.apiKey ?? '').trim() ? 'set — calls will go to DeepSeek' : 'not set yet'}
+                    <b className={cloudKey(settings, settings.mode) ? 'audit-ok' : 'audit-bad'}>
+                      {cloudKey(settings, settings.mode)
+                        ? `set — calls will go to ${providerByMode(settings.mode).name}`
+                        : 'not set yet'}
                     </b>
                   </li>
                 </>
@@ -443,18 +461,19 @@ export function SettingsView({
                   {serverStatus.state === 'checking' ? '◌' : '●'} {serverStatus.label}
                 </b>
               </li>
-              {settings.mode === 'deepseek' && (
+              {providerByMode(settings.mode).cloud && (
                 <li>
                   <span className="break">
                     {serverStatus.state === 'checking' ? (
-                      <span className="muted tiny">Checking your key with DeepSeek…</span>
+                      <span className="muted tiny">Checking your key with {providerByMode(settings.mode).name}…</span>
                     ) : serverStatus.state === 'live' ? (
                       <span className="audit-ok">
-                        <b>Key accepted</b> — DeepSeek answered
+                        <b>Key accepted</b> — {providerByMode(settings.mode).name} answered
                         {/·\s*\d+ model/.test(serverStatus.label) ? ` (${serverStatus.label.split('·')[1].trim()})` : ''}.
-                        Extraction and summaries will run on DeepSeek while this provider is selected.
+                        Document parsing, summaries and the other AI tools run on {providerByMode(settings.mode).name}{' '}
+                        while this provider is selected.
                       </span>
-                    ) : !(settings.apiKey ?? '').trim() ? (
+                    ) : !cloudKey(settings, settings.mode) ? (
                       <span className="muted tiny">
                         Paste your key above — it is checked as soon as you stop typing. Settings are stored per address,
                         so a key added on another link is not here.
@@ -478,7 +497,7 @@ export function SettingsView({
               )}
               <li><span>Model</span><b>{settings.model || 'Not selected'}</b></li>
               <li>
-                <span>{settings.mode === 'deepseek' ? 'Use DeepSeek' : 'Use local AI'}</span>
+                <span>{useProviderLabel(settings.mode)}</span>
                 <button
                   className={`tiny toggle ${settings.useAI ? 'on' : ''}`}
                   onClick={() => onProviderChange({ useAI: !settings.useAI })}
@@ -516,7 +535,7 @@ export function SettingsView({
                 Refresh models
               </button>
               <span className="muted tiny">
-                Switching server clears the chosen model — pick it again from the Extract sidebar.
+                Switching to Ollama or LM Studio clears the chosen model — pick it again from the Extract sidebar.
               </span>
             </div>
             <p className="muted tiny">
@@ -524,21 +543,25 @@ export function SettingsView({
               files, and never a third party. A larger output budget gives fuller answers and longer write-ups; it also
               means each call takes longer, and the server must have room for it.
             </p>
-            {settings.mode === 'deepseek' && (
+            {providerByMode(settings.mode).cloud && (
               <div className="banner">
-                <strong>This sends document text to DeepSeek.</strong> That is the trade: a cloud model instead of one on
-                your own machine. It is here because running a capable local model needs a capable computer, and not
-                everybody has one — but nothing is sent until you switch to this provider and add a key. Your key stays in
-                this browser and is passed to DeepSeek by your own server at {window.location.host}
+                <strong>This sends document text to {providerByMode(settings.mode).name}.</strong> That is the trade: a
+                cloud model instead of one on your own machine. It is here because running a capable local model needs a
+                capable computer, and not everybody has one — but nothing is sent until you switch to this provider and
+                add a key. Your key stays in this browser and is passed to {providerByMode(settings.mode).name} by your
+                own server at {window.location.host}
                 {': '}keep it here rather than in a chat or a file. Files themselves are still parsed on this machine;
                 only the text sent for extraction, summary or translation goes out. Switch back to Ollama or LM Studio
                 whenever you want everything to stay local.
               </div>
             )}
-            {settings.mode === 'deepseek' && (
+            {providerByMode(settings.mode).cloud && (
               <p className="muted tiny">
-                Models: <b>deepseek-chat</b> for extraction and summaries, <b>deepseek-reasoner</b> for harder reasoning.
-                Both are OpenAI-compatible, so everything the app does with the local models works the same way.
+                Models: <b>{providerByMode(settings.mode).knownModels.join(', ')}</b>. Document parsing uses the
+                same extractor as the local models.
+                {settings.mode === 'grok'
+                  ? ' Grok is asked to answer directly, so a development parse does not wait on a long chain of thought.'
+                  : ' Both are OpenAI-compatible, so everything the app does with the local models works the same way.'}
               </p>
             )}
           </section>
@@ -665,14 +688,18 @@ export function SettingsView({
             <li><span>Account</span><b>None</b></li>
             <li>
               <span>Cloud</span>
-              <b>{settings.mode === 'deepseek' ? 'DeepSeek API — on, because you chose it' : 'None in use'}</b>
+              <b>
+                {providerByMode(settings.mode).cloud
+                  ? `${providerByMode(settings.mode).name} — on, because you chose it`
+                  : 'None in use'}
+              </b>
             </li>
             <li><span>OCR</span><b>Local Tesseract</b></li>
             <li>
               <span>AI</span>
               <b>
-                {settings.mode === 'deepseek'
-                  ? 'DeepSeek API (cloud), text only, opt-in'
+                {providerByMode(settings.mode).cloud
+                  ? `${providerByMode(settings.mode).name} (cloud), text only, opt-in`
                   : `On this machine (${settings.mode === 'openai' ? 'LM Studio' : 'Ollama'})`}
               </b>
             </li>

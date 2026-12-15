@@ -3,8 +3,8 @@ import { extractFileText } from './lib/files'
 import { heuristicExtract } from './lib/heuristics'
 import { aiFailureLine, describeAiFailure } from './lib/aiFailure'
 import { canStartRun, claimRun, isStale } from './lib/analysisRun'
-import { analyzeWithOllama, listModels, mergeExtract, setDeepseekKey, setOutputBudget, type ServerMode } from './lib/ollama'
-import { AI_PROVIDERS, defaultProviderUrl, modelChoices, providerByMode } from './lib/providers'
+import { analyzeWithOllama, listModels, mergeExtract, setDeepseekKey, setGrokKey, setOutputBudget, type ServerMode } from './lib/ollama'
+import { AI_PROVIDERS, cloudKey, defaultProviderUrl, modelChoices, providerByMode, useProviderLabel } from './lib/providers'
 import { looksTagalog, translateText } from './lib/translate'
 import type {
   DocTimelineEvent,
@@ -254,6 +254,8 @@ interface Settings {
   useAI: boolean
   /** DeepSeek key, kept in this browser only and never written to a file by the app. */
   apiKey?: string
+  /** Grok key, kept separately from the DeepSeek key and never written to a file by the app. */
+  grokKey?: string
   autoTranslateTagalog?: boolean
   autoAnalyze?: boolean
   /** Output budget per model call. Higher gives longer, fuller answers. */
@@ -750,8 +752,8 @@ export default function App() {
       const list = await listModels(baseUrl, mode)
       setModels(list)
       setSettings((s) => {
-        // DeepSeek's model name is chosen by the provider switch, not by whatever list came back.
-        if (s.mode === 'deepseek') return s
+        // A cloud provider's model is chosen by the provider switch, not by whatever list came back.
+        if (providerByMode(s.mode).cloud) return s
         // Keep the user's choice when it is still available; otherwise pick a usable default so
         // an uploaded document is parsed automatically instead of silently doing nothing.
         const stillThere = list.some((m) => m.name === s.model)
@@ -916,10 +918,11 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectLoaded, settings.useAI, settings.model, settings.autoAnalyze, modelError, docs])
 
-  /** Keep the DeepSeek key in step with Settings; it lives in memory for the life of the page. */
+  /** Keep each cloud key in step with Settings; they live in memory for the life of the page. */
   useEffect(() => {
     setDeepseekKey(settings.apiKey)
-  }, [settings.apiKey])
+    setGrokKey(settings.grokKey)
+  }, [settings.apiKey, settings.grokKey])
 
   /**
    * A live answer to "is the model I picked actually working?". It asks the selected server for its
@@ -932,13 +935,13 @@ export default function App() {
       setServerStatus({ state: 'offline', label: 'AI switched off', detail: 'Local AI is switched off in Settings, so nothing is sent anywhere.', at: Date.now() })
       return
     }
-    if (settings.mode === 'deepseek' && !(settings.apiKey ?? '').trim()) {
+    const selected = providerByMode(settings.mode)
+    if (selected.cloud && !cloudKey(settings, settings.mode)) {
       setServerStatus({
         state: 'offline',
-        label: 'DeepSeek — no key here',
+        label: `${selected.name} — no key here`,
         // Settings live in this browser at this address, so a key added on another link is not here.
-        detail:
-          'No DeepSeek key is saved at this address. Add it under AI on the Extract tab, or in Settings → AI provider, on this same link — the key and the provider choice are stored per address, like the vault.',
+        detail: `No ${selected.name} key is saved at this address. Add it under AI on the Extract tab, or in Settings → AI provider, on this same link — the key and the provider choice are stored per address, like the vault.`,
         at: Date.now(),
       })
       return
@@ -954,10 +957,10 @@ export default function App() {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'No answer'
       // A 401 from DeepSeek is about the key, not about the service being down — say so.
-      const rejected = settings.mode === 'deepseek' && /401|authentication/i.test(message)
+      const rejected = providerByMode(settings.mode).cloud && /401|authentication/i.test(message)
       setServerStatus({
         state: 'offline',
-        label: rejected ? 'DeepSeek — key rejected' : `${serverName(settings.mode)} not answering`,
+        label: rejected ? `${serverName(settings.mode)} — key rejected` : `${serverName(settings.mode)} not answering`,
         detail: `${message}. Files are still parsed on this machine; AI enrichment needs a reachable server.`,
         at: Date.now(),
       })
@@ -973,12 +976,13 @@ export default function App() {
     const timer = setTimeout(() => void probeServer(), 900)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings.mode, settings.baseUrl, settings.apiKey, settings.useAI, projectLoaded])
+  }, [settings.mode, settings.baseUrl, settings.apiKey, settings.grokKey, settings.useAI, projectLoaded])
 
   const changeMode = (mode: ServerMode) => {
-    if (mode === 'deepseek') {
+    const next = providerByMode(mode)
+    if (next.cloud) {
       // The endpoint is fixed and the models are known, so nothing is fetched until a key is given.
-      setSettings((s) => ({ ...s, mode, baseUrl: defaultUrl('deepseek'), model: 'deepseek-chat' }))
+      setSettings((s) => ({ ...s, mode, baseUrl: next.defaultUrl, model: next.defaultModel ?? s.model }))
       return
     }
     const current = settings.baseUrl.replace(/\/+$/, '')
@@ -991,13 +995,20 @@ export default function App() {
       current === 'http://127.0.0.1:1234' ||
       /:1234$/.test(current) ||
       current.endsWith('/api/llm')
-    const isDeepseekUrl = current === defaultUrl('deepseek') || current.endsWith('api.deepseek.com')
+    const onCloudUrl = AI_PROVIDERS.some((provider) => {
+      if (!provider.cloud) return false
+      try {
+        return current === provider.defaultUrl || current.endsWith(new URL(provider.defaultUrl).host)
+      } catch {
+        return false
+      }
+    })
     const baseUrl =
       mode === 'openai'
-        ? isOllamaUrl || isDeepseekUrl
+        ? isOllamaUrl || onCloudUrl
           ? resolveDefaultBaseUrl()
           : current
-        : isOpenAIUrl || isDeepseekUrl
+        : isOpenAIUrl || onCloudUrl
           ? defaultUrl('ollama')
           : current
     setSettings((s) => ({ ...s, mode, baseUrl, model: '' }))
@@ -1606,13 +1617,13 @@ export default function App() {
                   </h1>
                 </div>
                 <p className="subtitle">
-                  {settings.mode === 'deepseek'
+                  {activeProvider.cloud
                     ? 'Pull the important data out of documents — parsed here, with a cloud model you opt into.'
                     : 'Pull the important data out of documents — on this machine, with local AI.'}
                 </p>
                 <span className="privacy">
-                  {settings.mode === 'deepseek'
-                    ? 'No account · Files parsed here · AI: DeepSeek (opt-in)'
+                  {activeProvider.cloud
+                    ? `No account · Files parsed here · AI: ${activeProvider.name} (opt-in)`
                     : 'No uploads · No account · No cloud'}
                 </span>
               </div>
@@ -1710,27 +1721,29 @@ export default function App() {
       {modelError && (
         <div className="banner">
           <strong>
-            {settings.mode === 'deepseek'
-              ? (settings.apiKey ?? '').trim()
-                ? `DeepSeek could not be reached (${settings.baseUrl}).`
-                : 'No DeepSeek API key yet.'
+            {activeProvider.cloud
+              ? cloudKey(settings, settings.mode)
+                ? `${activeProvider.name} could not be reached (${settings.baseUrl}).`
+                : `No ${activeProvider.keyLabel ?? activeProvider.name + ' key'} yet.`
               : settings.baseUrl.includes('/api/llm')
                 ? 'The site’s AI proxy is not reachable.'
                 : `${serverName(settings.mode)} is not reachable at ${settings.baseUrl}.`}
           </strong>
           <span>
-            {settings.mode === 'deepseek' ? (
+            {activeProvider.cloud ? (
               <>
-                {(settings.apiKey ?? '').trim() ? (
+                {cloudKey(settings, settings.mode) ? (
                   <>Check the key and your connection, then try again. </>
                 ) : (
                   <>
-                    Add your DeepSeek key under AI on the Extract tab, or in Settings → AI provider. It is kept in this browser only and passed
-                    to DeepSeek by your own server, never written to a file.{' '}
+                    Add your {activeProvider.keyLabel ?? 'API key'} under AI on the Extract tab, or in Settings → AI
+                    provider. It is kept in this browser only and passed to {activeProvider.name} by your own server,
+                    never written to a file.{' '}
                   </>
                 )}
-                Note that DeepSeek is a cloud service: document text sent for AI enrichment leaves this machine. Switch
-                back to Ollama or LM Studio for anything that must stay local. Files are still extracted locally.
+                Note that {activeProvider.name} is a cloud service: document text sent for AI enrichment leaves this
+                machine. Switch back to Ollama or LM Studio for anything that must stay local. Files are still extracted
+                locally.
               </>
             ) : (
               <>
@@ -2036,17 +2049,21 @@ export default function App() {
                 ))}
               </select>
             </label>
-            {activeProvider.cloud && (
+            {activeProvider.cloud && activeProvider.keyField && (
               <label className="field">
-                <span>DeepSeek API key</span>
+                <span>{activeProvider.keyLabel}</span>
                 <input
                   type="password"
-                  value={settings.apiKey ?? ''}
-                  aria-label="DeepSeek API key"
+                  value={settings[activeProvider.keyField] ?? ''}
+                  aria-label={activeProvider.keyLabel}
                   placeholder="sk-…"
                   autoComplete="off"
                   spellCheck={false}
-                  onChange={(e) => setSettings((s) => ({ ...s, apiKey: e.target.value }))}
+                  onChange={(e) => {
+                    const field = activeProvider.keyField
+                    if (!field) return
+                    setSettings((s) => ({ ...s, [field]: e.target.value }))
+                  }}
                 />
               </label>
             )}
@@ -2057,8 +2074,8 @@ export default function App() {
               <input
                 value={settings.baseUrl}
                 readOnly={activeProvider.cloud}
-                aria-label={activeProvider.cloud ? 'DeepSeek endpoint' : 'AI endpoint'}
-                title={activeProvider.cloud ? 'DeepSeek’s address is fixed' : undefined}
+                aria-label={activeProvider.cloud ? `${activeProvider.name} endpoint` : 'AI endpoint'}
+                title={activeProvider.cloud ? `${activeProvider.name}’s address is fixed` : undefined}
                 onChange={(e) => setSettings((s) => ({ ...s, baseUrl: e.target.value }))}
                 spellCheck={false}
               />
@@ -2095,12 +2112,14 @@ export default function App() {
                   checked={settings.useAI}
                   onChange={(e) => setSettings((s) => ({ ...s, useAI: e.target.checked }))}
                 />
-                {activeProvider.cloud ? 'Use DeepSeek' : 'Use local AI'}
+                {useProviderLabel(settings.mode)}
               </label>
             </div>
             <p className="muted tiny">
               {activeProvider.cloud
-                ? 'Files are still parsed in this browser. Text sent for AI enrichment goes to DeepSeek, because you chose it. The key stays in this browser and is not written to a file.'
+                ? `Files are still parsed in this browser. Text sent for AI enrichment goes to ${activeProvider.name}, because you chose it. The key stays in this browser and is not written to a file.${
+                    settings.mode === 'grok' ? ' Grok is asked to answer directly, so a document parse stays quick.' : ''
+                  }`
                 : 'Models are listed largest first when the server reports sizes. Everything runs in your browser; text is parsed locally and AI calls go only to your selected server.'}
             </p>
           </section>
@@ -2188,8 +2207,8 @@ export default function App() {
                 images are read with local OCR.
               </p>
               <p className="muted tiny">
-                {settings.mode === 'deepseek'
-                  ? 'No account, and your files are parsed here. OCR runs in-browser with locally bundled language data. Only the text you send for AI enrichment goes to DeepSeek, because you chose that provider.'
+                {activeProvider.cloud
+                  ? `No account, and your files are parsed here. OCR runs in-browser with locally bundled language data. Only the text you send for AI enrichment goes to ${activeProvider.name}, because you chose that provider.`
                   : 'No uploads, no account, no cloud. OCR runs in-browser with locally bundled language data.'}
               </p>
               {/*
@@ -2336,9 +2355,11 @@ export default function App() {
           serverStatus={serverStatus}
           onProviderChange={(patch) =>
             setSettings((prev) => {
-              // DeepSeek has a fixed endpoint and known model names.
-              if (patch.mode === 'deepseek') {
-                return { ...prev, ...patch, baseUrl: defaultUrl('deepseek'), model: 'deepseek-chat' }
+              if (patch.mode) {
+                const next = providerByMode(patch.mode)
+                if (next.cloud) {
+                  return { ...prev, ...patch, baseUrl: next.defaultUrl, model: next.defaultModel ?? prev.model }
+                }
               }
               // A different server type means the old model name belongs to the old server.
               const model = patch.mode && patch.mode !== prev.mode ? '' : prev.model

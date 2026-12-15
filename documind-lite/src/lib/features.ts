@@ -184,7 +184,7 @@ export const FEATURE_AREAS: FeatureArea[] = [
     tab: 'settings',
     summary: 'Control the local AI, see what is stored, and keep backups.',
     features: [
-      { name: 'AI provider', what: 'Choose Ollama, an OpenAI-compatible server, or DeepSeek. Extract and Settings offer the same three, and a cloud choice is labelled as one.', needsNetwork: 'no' },
+      { name: 'AI provider', what: 'Choose Ollama, an OpenAI-compatible server, DeepSeek, or Grok. Extract and Settings offer the same list, and a cloud choice is labelled as one. Grok parses documents with the same extractor, asked to answer directly so a run stays quick.', needsNetwork: 'no' },
       { name: 'Model picker', what: 'List the models the server offers and pick one; chat models are separated from the rest.', needsNetwork: 'no' },
       { name: 'Output budget', what: 'Set how many tokens each AI call may produce, from 256 to 32,000.', needsNetwork: 'no' },
       { name: 'Auto-parse and auto-translate', what: 'Turn automatic parsing and Tagalog auto-translation on or off.', needsNetwork: 'no' },

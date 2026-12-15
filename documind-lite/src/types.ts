@@ -245,13 +245,19 @@ export interface WorkspaceSettings {
   baseUrl: string
   model: string
   useAI: boolean
-  mode: 'ollama' | 'openai' | 'deepseek'
+  mode: 'ollama' | 'openai' | 'deepseek' | 'grok'
   autoTranslateTagalog?: boolean
   /**
-   * The DeepSeek key, stored in this browser's vault only. The app never writes it to a file: it is
-   * sent to the app's own server on this machine, which adds it to the request to DeepSeek.
+   * The DeepSeek key, stored in this browser only. The app never writes it to a file: it is sent to
+   * the app's own server on this machine, which adds it to the request to DeepSeek. Vault exports
+   * do not include it.
    */
   apiKey?: string
+  /**
+   * The Grok (xAI) key, stored separately from the DeepSeek key so one is never sent to the other.
+   * Same rule: this browser only, passed through this app's server, never written to a file.
+   */
+  grokKey?: string
 }
 
 export const emptyProject = (): ProjectState => ({
