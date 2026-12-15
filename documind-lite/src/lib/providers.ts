@@ -15,8 +15,8 @@ export interface AiProvider {
   /** The dropdown label, identical everywhere a provider is chosen. */
   label: string
   /**
-   * Default endpoint. Ollama is local. Cloud providers are fixed. The OpenAI-compatible default is
-   * the LAN address; the app still swaps in the same-origin proxy when the page itself is not on a LAN.
+   * Default endpoint. Ollama is local. Cloud providers are fixed. LM Studio is the LAN address.
+   * A public page calls that address from the browser; the public host cannot see a home network.
    */
   defaultUrl: string
   /** True when text sent for AI enrichment leaves this machine. */

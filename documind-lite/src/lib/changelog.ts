@@ -18,6 +18,7 @@ export const CHANGELOG: ChangeEntry[] = [
       'Switching providers clears the previous server’s error, so a failed local check is not shown as Grok being down. The feature guide says Grok sends text off this machine.',
       'Library, the reader, Interrogate, Case Logic, and the wiki name the same model the header does, so a Grok parse is not labeled “local AI” on those screens.',
       'A Grok parse asks for the shortest reasoning that model allows, caps the wait at 90 seconds, and leaves “parsing” when the call ends instead of staying queued.',
+      'The live site calls LM Studio at its LAN address from this browser, instead of a proxy on the public host that cannot see that network.',
     ],
   },
   {

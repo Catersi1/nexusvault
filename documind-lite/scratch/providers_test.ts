@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { allFeatures } from '../src/lib/features.ts'
+import { hostAddressSpace, lmStudioBaseForPage, localNetworkInit } from '../src/lib/localNetwork.ts'
 import {
   AI_PROVIDERS,
   defaultProviderUrl,
@@ -142,6 +143,44 @@ checkTrue('the inventory describes the shared provider list', Boolean(feature))
 checkTrue(
   'the inventory names Grok, DeepSeek and Ollama together',
   Boolean(feature && /Grok/.test(feature.what) && /DeepSeek/.test(feature.what) && /Ollama/.test(feature.what)),
+)
+
+const publicPage = { origin: 'https://documind.apps.grok.bot', hostname: 'documind.apps.grok.bot', search: '' }
+check(
+  'the live site uses the LAN address for LM Studio',
+  lmStudioBaseForPage('', publicPage),
+  'http://192.168.4.20:1234',
+)
+check(
+  'a saved public-host proxy is put back on the LAN',
+  lmStudioBaseForPage('https://documind.apps.grok.bot/api/llm', publicPage),
+  'http://192.168.4.20:1234',
+)
+check(
+  'a saved LAN address is kept',
+  lmStudioBaseForPage('http://192.168.4.20:1234', publicPage),
+  'http://192.168.4.20:1234',
+)
+check(
+  'a proxy query still uses the site proxy',
+  lmStudioBaseForPage('http://192.168.4.20:1234', { ...publicPage, search: '?ai=proxy' }),
+  'https://documind.apps.grok.bot/api/llm',
+)
+check('192.168.4.20 is on the local network', hostAddressSpace('192.168.4.20'), 'local')
+check(
+  'a public https page names the LAN address space',
+  localNetworkInit('http://192.168.4.20:1234/v1/models', { protocol: 'https:', hostname: 'documind.apps.grok.bot' }),
+  { targetAddressSpace: 'local' },
+)
+check(
+  'a page already on the LAN does not ask for that grant',
+  localNetworkInit('http://192.168.4.20:1234/v1/models', { protocol: 'http:', hostname: '127.0.0.1' }),
+  {},
+)
+check(
+  'a cloud call is not marked as local network',
+  localNetworkInit('https://api.x.ai/v1/models', { protocol: 'https:', hostname: 'documind.apps.grok.bot' }),
+  {},
 )
 
 console.log(failures === 0 ? '\nPASS: AI providers' : `\n${failures} FAILURES`)

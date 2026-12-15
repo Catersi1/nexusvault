@@ -4,6 +4,7 @@ import { heuristicExtract } from './lib/heuristics'
 import { aiFailureLine, describeAiFailure } from './lib/aiFailure'
 import { canStartRun, claimRun, isStale } from './lib/analysisRun'
 import { analyzeWithOllama, listModels, mergeExtract, serverLabel, setDeepseekKey, setGrokKey, setOutputBudget, type ServerMode } from './lib/ollama'
+import { lmStudioBaseForPage, localNetworkInit } from './lib/localNetwork'
 import { AI_PROVIDERS, cloudKey, defaultProviderUrl, headerStatusLabel, modelChoices, parserStatusName, providerByMode, shouldRetryAi, useProviderLabel } from './lib/providers'
 import { looksTagalog, translateText } from './lib/translate'
 import type {
@@ -276,32 +277,22 @@ const serverName = (mode: ServerMode) => providerByMode(mode).name
 
 const defaultUrl = (mode: ServerMode) => defaultProviderUrl(mode)
 
-const isLocalHostname = (hostname: string): boolean => {
-  const host = hostname.toLowerCase()
-  return (
-    host === 'localhost' ||
-    host === '127.0.0.1' ||
-    host === '0.0.0.0' ||
-    host === '::1' ||
-    /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)
-  )
-}
-
-const isPrivateBaseUrl = (baseUrl: string): boolean => {
-  try {
-    return isLocalHostname(new URL(baseUrl).hostname)
-  } catch {
-    return false
-  }
-}
+const pageLocation = () => ({
+  origin: window.location.origin,
+  hostname: window.location.hostname,
+  protocol: window.location.protocol,
+  search: window.location.search,
+})
 
 const resolveDefaultBaseUrl = (): string => {
   if (typeof window === 'undefined') return defaultUrl('openai')
-  const params = new URLSearchParams(window.location.search)
-  if (params.get('ai') === 'proxy') return `${window.location.origin}/api/llm`
-  return isLocalHostname(window.location.hostname)
-    ? defaultUrl('openai')
-    : `${window.location.origin}/api/llm`
+  return lmStudioBaseForPage('', pageLocation())
+}
+
+/** True when this public page must ask the browser before it can open a LAN model server. */
+const reachesLanFromPublic = (baseUrl: string): boolean => {
+  if (typeof window === 'undefined') return false
+  return Boolean(localNetworkInit(baseUrl, pageLocation()).targetAddressSpace)
 }
 
 const defaultSettings: Settings = {
@@ -555,12 +546,8 @@ export default function App() {
           stored.outputTokens = defaultSettings.outputTokens
           stored.settingsVersion = defaultSettings.settingsVersion
         }
-        const remote = !isLocalHostname(window.location.hostname)
-        if (stored.mode === 'openai' && isPrivateBaseUrl(stored.baseUrl)) {
-          return { ...stored, baseUrl: resolveDefaultBaseUrl() }
-        }
-        if (remote && stored.mode === 'ollama' && isPrivateBaseUrl(stored.baseUrl)) {
-          return { ...stored, mode: 'openai', baseUrl: resolveDefaultBaseUrl() }
+        if (stored.mode === 'openai') {
+          stored.baseUrl = lmStudioBaseForPage(stored.baseUrl, pageLocation())
         }
         return stored
       }
@@ -1751,9 +1738,11 @@ export default function App() {
                   ? `${activeProvider.name} rejected the key.`
                   : `${activeProvider.name} could not be reached (${settings.baseUrl}).`
                 : `No ${activeProvider.keyLabel ?? activeProvider.name + ' key'} yet.`
-              : settings.baseUrl.includes('/api/llm')
-                ? 'The site’s AI proxy is not reachable.'
-                : `${serverName(settings.mode)} is not reachable at ${settings.baseUrl}.`}
+              : reachesLanFromPublic(settings.baseUrl)
+                ? `Allow this site to open ${serverName(settings.mode)} at ${settings.baseUrl}.`
+                : settings.baseUrl.includes('/api/llm')
+                  ? 'The site’s AI proxy is not reachable.'
+                  : `${serverName(settings.mode)} is not reachable at ${settings.baseUrl}.`}
           </strong>
           <span>
             {activeProvider.cloud ? (
@@ -1773,16 +1762,26 @@ export default function App() {
               </>
             ) : (
               <>
-                Start your local server (<code>ollama serve</code> or LM Studio on port 1234) and check again when you
-                want AI enrichment. Files are still extracted locally without AI.
-                {settings.baseUrl.includes('/api/llm')
-                  ? ' If you are hosting the app, make sure it is served by server.mjs (or another proxy for /api/llm).'
-                  : ''}
+                {reachesLanFromPublic(settings.baseUrl) ? (
+                  <>
+                    This page is on the public internet, so the browser asks before it opens an address on your
+                    network. Click Allow, and in LM Studio start the server at {settings.baseUrl} with CORS left on.
+                    Files are still extracted locally without AI.
+                  </>
+                ) : (
+                  <>
+                    Start your local server (<code>ollama serve</code> or LM Studio on port 1234) and check again when
+                    you want AI enrichment. Files are still extracted locally without AI.
+                    {settings.baseUrl.includes('/api/llm')
+                      ? ' If you are hosting the app, make sure it is served by server.mjs (or another proxy for /api/llm).'
+                      : ''}
+                  </>
+                )}
               </>
             )}
           </span>
           <button className="btn small" onClick={() => void refreshModels()}>
-            Check again
+            {reachesLanFromPublic(settings.baseUrl) ? `Allow ${serverName(settings.mode)}` : 'Check again'}
           </button>
         </div>
       )}
@@ -2109,6 +2108,12 @@ export default function App() {
             {settings.baseUrl.includes('/api/llm') && (
               <p className="muted tiny">
                 Using the site’s AI proxy — requests stay on the live site’s origin.
+              </p>
+            )}
+            {reachesLanFromPublic(settings.baseUrl) && (
+              <p className="muted tiny">
+                The live site calls {settings.baseUrl} from this browser. Allow local network access when asked, and
+                leave LM Studio’s server running on that address with CORS on.
               </p>
             )}
             <label className="field">

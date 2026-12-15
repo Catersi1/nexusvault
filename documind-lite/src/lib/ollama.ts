@@ -1,5 +1,6 @@
 import type { Extraction, KeyValue, Relationship } from '../types'
 import { cleanEntityValue as canonicalClean, entityKey, refineEntityList } from './entityClean'
+import { localNetworkInit } from './localNetwork'
 import { grokReasoningEffort, providerByMode } from './providers'
 import { dedupe } from './util'
 
@@ -494,17 +495,28 @@ function chunkText(text: string, size = 3500, overlap = 450): string[] {
   return chunks
 }
 
+const pageLocation = () =>
+  typeof window === 'undefined'
+    ? { protocol: 'http:', hostname: 'localhost' }
+    : { protocol: window.location.protocol, hostname: window.location.hostname }
+
+/** Fetch that may reach LM Studio or Ollama on the LAN from the published https app. */
+const lanFetch = (url: string, init: RequestInit): Promise<Response> => {
+  const extra = localNetworkInit(url, pageLocation())
+  return fetch(url, extra.targetAddressSpace ? ({ ...init, ...extra } as RequestInit) : init)
+}
+
 export async function listModels(baseUrl: string, mode: ServerMode = 'ollama'): Promise<ModelInfo[]> {
   const base = endpoointFor(baseUrl, mode)
   if (usesChatApi(mode)) {
-    const res = await fetch(`${base}/v1/models`, { cache: 'no-store', headers: { ...authFor(mode) } })
+    const res = await lanFetch(`${base}/v1/models`, { cache: 'no-store', headers: { ...authFor(mode) } })
     if (!res.ok) throw new Error(`${serverLabel(mode)} responded with ${res.status}`)
     const data = (await res.json()) as { data?: { id?: string }[] }
     return (data.data ?? [])
       .map((m) => ({ name: m.id ?? '', size: 0 }))
       .filter((m) => m.name && !/embedding|embed|image|vision|clip|whisper|tts/i.test(m.name))
   }
-  const res = await fetch(`${base}/api/tags`, { cache: 'no-store' })
+  const res = await lanFetch(`${base}/api/tags`, { cache: 'no-store' })
   if (!res.ok) throw new Error(`Ollama responded with ${res.status}`)
   const data = (await res.json()) as { models?: { name?: string; size?: number }[] }
   return (data.models ?? [])
@@ -566,7 +578,7 @@ export async function ollamaChat(
         : opts.signal
     const call = async (extra: Record<string, unknown>) => {
       const tokenField = opts.mode === 'grok' ? 'max_completion_tokens' : 'max_tokens'
-      const res = await fetch(`${base}/v1/chat/completions`, {
+      const res = await lanFetch(`${base}/v1/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authFor(opts.mode) },
         body: JSON.stringify({
@@ -616,7 +628,7 @@ export async function ollamaChat(
     }
   }
 
-  const res = await fetch(`${base}/api/chat`, {
+  const res = await lanFetch(`${base}/api/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
