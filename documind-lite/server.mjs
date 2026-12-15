@@ -96,9 +96,11 @@ const proxyCloud = async (req, res, url, prefix) => {
     Authorization: `Bearer ${key}`,
     Accept: 'application/json',
   }
+  let started = false
   try {
     const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await readBody(req)
-    const upstream = await fetch(target, { method: req.method, headers, body, signal: AbortSignal.timeout(120_000) })
+    const upstream = await fetch(target, { method: req.method, headers, body, signal: AbortSignal.timeout(90_000) })
+    started = true
     res.writeHead(upstream.status, {
       'Content-Type': upstream.headers.get('content-type') ?? 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
@@ -109,6 +111,12 @@ const proxyCloud = async (req, res, url, prefix) => {
     }
     res.end()
   } catch (error) {
+    // Headers may already be on the wire if the model started answering and then stalled.
+    // Writing a second status leaves the browser waiting forever, which is a parse that never finishes.
+    if (started || res.headersSent) {
+      res.destroy()
+      return
+    }
     res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify({ error: { message: `Could not reach ${spec.base}: ${error?.message ?? 'unknown error'}` } }))
   }

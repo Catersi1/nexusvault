@@ -1,6 +1,6 @@
 import type { Extraction, KeyValue, Relationship } from '../types'
 import { cleanEntityValue as canonicalClean, entityKey, refineEntityList } from './entityClean'
-import { providerByMode } from './providers'
+import { grokReasoningEffort, providerByMode } from './providers'
 import { dedupe } from './util'
 
 export interface ModelInfo {
@@ -513,6 +513,35 @@ export async function listModels(baseUrl: string, mode: ServerMode = 'ollama'): 
     .sort((a, b) => b.size - a.size)
 }
 
+const textOf = (value: unknown): string => {
+  if (typeof value === 'string') return value.trim()
+  if (!Array.isArray(value)) return ''
+  return value
+    .map((part) => {
+      if (typeof part === 'string') return part
+      if (part && typeof part === 'object' && 'text' in part && typeof part.text === 'string') return part.text
+      return ''
+    })
+    .join('')
+    .trim()
+}
+
+/**
+ * The words the model meant to return. A reasoning trace is not the extraction: when JSON was
+ * requested, keep only a JSON object found in that trace, so a thinking pass is not parsed as the answer
+ * and then sent again.
+ */
+const assistantText = (
+  message: { content?: unknown; reasoning_content?: unknown } | undefined,
+  wantJson: boolean,
+): string => {
+  const content = textOf(message?.content)
+  if (content) return content
+  const reasoning = textOf(message?.reasoning_content)
+  if (!wantJson) return reasoning
+  return reasoning.match(/\{[\s\S]*\}/)?.[0] ?? ''
+}
+
 export async function ollamaChat(
   baseUrl: string,
   model: string,
@@ -529,7 +558,14 @@ export async function ollamaChat(
 
   if (usesChatApi(opts.mode)) {
     const provider = opts.mode ? providerByMode(opts.mode) : undefined
+    // A Grok reasoning pass is not bounded by max_tokens. Cap the wait so a stalled call ends
+    // and the document leaves "parsing", instead of sitting on the last percent.
+    const signal =
+      opts.mode === 'grok'
+        ? AbortSignal.any([opts.signal, AbortSignal.timeout(90_000)].filter((item): item is AbortSignal => Boolean(item)))
+        : opts.signal
     const call = async (extra: Record<string, unknown>) => {
+      const tokenField = opts.mode === 'grok' ? 'max_completion_tokens' : 'max_tokens'
       const res = await fetch(`${base}/v1/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authFor(opts.mode) },
@@ -537,10 +573,11 @@ export async function ollamaChat(
           model,
           messages,
           temperature: 0.1,
-          max_tokens: maxTokens,
+          stream: false,
+          [tokenField]: opts.mode === 'grok' ? Math.min(maxTokens, 2048) : maxTokens,
           ...extra,
         }),
-        signal: opts.signal,
+        signal,
       })
       if (!res.ok) {
         const detail = await res.text().catch(() => '')
@@ -553,24 +590,26 @@ export async function ollamaChat(
         throw new Error(`${serverLabel(opts.mode)} responded with ${res.status}${hint}${detail ? `: ${detail.slice(0, 200)}` : ''}`)
       }
       const data = (await res.json()) as {
-        choices?: { message?: { content?: string; reasoning_content?: string } }[]
+        choices?: { message?: { content?: unknown; reasoning_content?: unknown } }[]
       }
-      const message = data.choices?.[0]?.message
-      return message?.content?.trim() || message?.reasoning_content?.trim() || ''
+      return assistantText(data.choices?.[0]?.message, Boolean(opts.json))
     }
-    // LM Studio can be told to skip chain-of-thought. Grok's flagship reasons by default, which
-    // spends the output budget before the JSON arrives, so a document parse asks it to answer low
-    // and retries once if that field is refused.
+    // LM Studio can be told to skip chain-of-thought. Grok 4.5+ defaults to high effort, which
+    // holds the connection open; ask for the fastest effort that model accepts, and retry once
+    // without it if the server refuses the field.
     const extra =
       opts.mode === 'openai'
         ? { chat_template_kwargs: { enable_thinking: false } }
         : opts.mode === 'grok'
-          ? { reasoning_effort: 'low' }
+          ? {
+              reasoning_effort: grokReasoningEffort(model),
+              ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
+            }
           : {}
     try {
       return await call(extra)
     } catch (error) {
-      if (opts.mode === 'grok' && error instanceof Error && /reasoning_effort/i.test(error.message)) {
+      if (opts.mode === 'grok' && error instanceof Error && /reasoning_effort|response_format|reasoningEffort/i.test(error.message)) {
         return await call({})
       }
       throw error

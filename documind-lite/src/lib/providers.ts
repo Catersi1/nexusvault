@@ -73,7 +73,9 @@ export const AI_PROVIDERS: AiProvider[] = [
     cloud: true,
     // Current text models as of December 2026. The live list replaces these once the key is accepted.
     // grok-4.7 is the default because it is the flagship that still answers chat completions.
-    knownModels: ['grok-4.7', 'grok-4.6', 'grok-4.5'],
+    // grok-4.3 can turn reasoning off, so a document parse returns JSON instead of thinking until the connection stalls.
+    // grok-4.7 stays the default; its request is asked for low effort so it still finishes.
+    knownModels: ['grok-4.7', 'grok-4.6', 'grok-4.5', 'grok-4.3'],
     defaultModel: 'grok-4.7',
     proxyPath: '/api/grok',
     keyField: 'grokKey',
@@ -108,6 +110,27 @@ export function useProviderLabel(mode: ServerMode): string {
   const provider = providerByMode(mode)
   if (!provider.cloud) return 'Use local AI'
   return `Use ${provider.name.replace(/ API$/, '')}`
+}
+
+/**
+ * How hard Grok should think before answering a document parse.
+ * grok-4.3 accepts "none", which returns the JSON without a reasoning pass.
+ * grok-4.5 and later cannot turn reasoning off; "low" is the fastest effort they accept.
+ * Their default is "high", and a high pass on a document can hold the request open until it looks stuck.
+ */
+export function grokReasoningEffort(model: string): 'none' | 'low' {
+  return /grok-4\.3(?:[^0-9]|$)/.test(model) ? 'none' : 'low'
+}
+
+/**
+ * A failed local server is worth retrying when it comes back. A cloud failure is not: leaving it
+ * queued keeps the header on "Parsing with Grok" after the call has already ended.
+ */
+export function shouldRetryAi(mode: ServerMode, reason: string, hadAi: boolean): boolean {
+  if (hadAi || providerByMode(mode).cloud) return false
+  return /failed to fetch|networkerror|network error|load failed|timeout|timed out|econnrefused|proxy|aborted/i.test(
+    reason,
+  )
 }
 
 /** "Grok · grok-4.7" — the model the status line names, so it cannot say "local AI" while Grok is selected. */

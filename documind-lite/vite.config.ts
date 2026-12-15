@@ -10,6 +10,8 @@ export default defineConfig({
       '/api/grok': {
         target: 'https://api.x.ai',
         changeOrigin: true,
+        timeout: 90_000,
+        proxyTimeout: 90_000,
         rewrite: (path) => path.replace(/^\/api\/grok/, ''),
       },
       '/api/deepseek': {

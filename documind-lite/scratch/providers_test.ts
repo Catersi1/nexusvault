@@ -3,10 +3,12 @@ import { allFeatures } from '../src/lib/features.ts'
 import {
   AI_PROVIDERS,
   defaultProviderUrl,
+  grokReasoningEffort,
   headerStatusLabel,
   modelChoices,
   parserStatusName,
   providerByMode,
+  shouldRetryAi,
 } from '../src/lib/providers.ts'
 import type { ServerMode } from '../src/lib/ollama.ts'
 
@@ -41,8 +43,13 @@ check('Grok parses with the current flagship by default', providerByMode('grok')
 check(
   'Grok offers its text models before the server answers',
   providerByMode('grok').knownModels,
-  ['grok-4.7', 'grok-4.6', 'grok-4.5'],
+  ['grok-4.7', 'grok-4.6', 'grok-4.5', 'grok-4.3'],
 )
+check('grok-4.3 can skip reasoning', grokReasoningEffort('grok-4.3'), 'none')
+check('grok-4.7 is asked for a short reasoning pass', grokReasoningEffort('grok-4.7'), 'low')
+check('a grok timeout is not left queued', shouldRetryAi('grok', 'The operation timed out', false), false)
+check('a local server that dropped the connection is retried', shouldRetryAi('ollama', 'Failed to fetch', false), true)
+check('a document that already has an AI extraction is not requeued', shouldRetryAi('ollama', 'Failed to fetch', true), false)
 check('Grok is reached through this app', providerByMode('grok').proxyPath, '/api/grok')
 check('Grok keeps its own key', providerByMode('grok').keyField, 'grokKey')
 check('DeepSeek keeps its own key', providerByMode('deepseek').keyField, 'apiKey')

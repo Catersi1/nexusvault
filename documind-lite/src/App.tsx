@@ -4,7 +4,7 @@ import { heuristicExtract } from './lib/heuristics'
 import { aiFailureLine, describeAiFailure } from './lib/aiFailure'
 import { canStartRun, claimRun, isStale } from './lib/analysisRun'
 import { analyzeWithOllama, listModels, mergeExtract, serverLabel, setDeepseekKey, setGrokKey, setOutputBudget, type ServerMode } from './lib/ollama'
-import { AI_PROVIDERS, cloudKey, defaultProviderUrl, headerStatusLabel, modelChoices, parserStatusName, providerByMode, useProviderLabel } from './lib/providers'
+import { AI_PROVIDERS, cloudKey, defaultProviderUrl, headerStatusLabel, modelChoices, parserStatusName, providerByMode, shouldRetryAi, useProviderLabel } from './lib/providers'
 import { looksTagalog, translateText } from './lib/translate'
 import type {
   DocTimelineEvent,
@@ -1240,13 +1240,9 @@ export default function App() {
         ? ' The model may be too large for this machine or failed to load — try a smaller one or unload other models.'
         : ''
       const previousAi = doc.extraction?.mode === 'ai' ? doc.extraction : null
-      // A connectivity/transient failure should not permanently commit the baseline: keep the
-      // document queued so it is retried the next time the local server is reachable.
-      const transient =
-        !previousAi &&
-        /failed to fetch|networkerror|network error|load failed|timeout|timed out|econnrefused|proxy|aborted/i.test(
-          reason,
-        )
+      // A connectivity failure on a local server is queued for when that server is back.
+      // A cloud failure is finished: leaving it queued keeps the header saying the parse is still running.
+      const transient = shouldRetryAi(settings.mode, reason, Boolean(previousAi))
       const updated: DocItem = {
         ...doc,
         // Never replace a good AI extraction with the deterministic baseline just because a
