@@ -4,7 +4,7 @@ import { heuristicExtract } from './lib/heuristics'
 import { aiFailureLine, describeAiFailure } from './lib/aiFailure'
 import { canStartRun, claimRun, isStale } from './lib/analysisRun'
 import { analyzeWithOllama, listModels, mergeExtract, setDeepseekKey, setGrokKey, setOutputBudget, type ServerMode } from './lib/ollama'
-import { AI_PROVIDERS, cloudKey, defaultProviderUrl, modelChoices, providerByMode, useProviderLabel } from './lib/providers'
+import { AI_PROVIDERS, cloudKey, defaultProviderUrl, headerStatusLabel, modelChoices, parserStatusName, providerByMode, useProviderLabel } from './lib/providers'
 import { looksTagalog, translateText } from './lib/translate'
 import type {
   DocTimelineEvent,
@@ -364,10 +364,11 @@ function DocCard({
   onAnalyze: (id: string) => void
   onRead: () => void
   onRemove: (id: string) => void
+  /** "Grok · grok-4.7" — named on the card while this model is the one that will parse it. */
   modelName?: string
 }) {
   const ex = doc.extraction
-  const statusLabel = docStatusLabel(doc)
+  const statusLabel = docStatusLabel(doc, modelName)
 
   const groups: [string, string[]][] = [
     ['People', ex?.people ?? []],
@@ -1534,6 +1535,9 @@ export default function App() {
         ? `${serverName(settings.mode)} is not reachable`
         : 'no model selected yet'
 
+  // "Grok · grok-4.7" — used by the header and the strip so they name the model that is parsing.
+  const who = parserStatusName(settings.mode, settings.model)
+
   // Always-visible parsing state: what is being read/parsed right now, how far along, and how
   // much of the vault is parsed.
   const readingDocs = docs.filter((doc) => doc.status === 'reading')
@@ -1551,22 +1555,38 @@ export default function App() {
   )
   const showParseStrip =
     readingDocs.length > 0 || parsingDocs.length > 0 || queuedDocs.length > 0 || Boolean(batch?.running)
+  const llmBusy = parsingDocs.length > 0 || queuedDocs.length > 0 || Boolean(batch?.running)
   const parseStripLabel = batch?.running
-    ? `Parsing with local AI — ${batch.done}/${batch.total} done`
+    ? `Parsing with ${who} — ${batch.done}/${batch.total} done`
     : parsingDocs.length > 0
-      ? `Parsing with local AI — ${parsingDocs[0].file.name}`
+      ? `Parsing with ${who} — ${parsingDocs[0].file.name}`
       : readingDocs.length > 0
         ? `Reading text — ${readingDocs[0].file.name}`
         : queuedDocs.length > 0
-          ? `${queuedDocs.length} document${queuedDocs.length === 1 ? '' : 's'} queued for parsing`
+          ? `${queuedDocs.length} document${queuedDocs.length === 1 ? '' : 's'} queued for ${who}`
           : ''
+  const headerLabel = headerStatusLabel({
+    mode: settings.mode,
+    model: settings.model,
+    useAI: settings.useAI,
+    activity: !settings.useAI
+      ? 'off'
+      : llmBusy
+        ? 'parsing'
+        : serverStatus.state === 'checking'
+          ? 'checking'
+          : serverStatus.state === 'live'
+            ? 'ready'
+            : 'problem',
+    problem: serverStatus.label,
+  })
 
   // The browser tab itself reports progress, so it is visible even when the app is in the background.
   useEffect(() => {
-    document.title = showParseStrip
-      ? `${activePercent}% · parsing · DocuMind Lite`
-      : '🐴 DocuMind Lite — local document extractor'
-  }, [showParseStrip, activePercent])
+    document.title = llmBusy
+      ? `${activePercent}% · ${who} · DocuMind Lite`
+      : `DocuMind Lite — ${who}`
+  }, [llmBusy, activePercent, who])
 
   // Keep the model's output budget in step with Settings — every AI call reads it.
   useEffect(() => {
@@ -1660,10 +1680,10 @@ export default function App() {
                 <button
                   className={`badge server-${serverStatus.state}`}
                   onClick={() => void probeServer()}
-                  title={serverStatus.detail}
+                  title={llmBusy ? `Parsing with ${who}. ${serverStatus.detail}` : serverStatus.detail}
                   aria-live="polite"
                 >
-                  {serverStatus.state === 'checking' ? '◌' : '●'} {serverStatus.label}
+                  {serverStatus.state === 'checking' && !llmBusy ? '◌' : '●'} {headerLabel}
                 </button>
                 {vaultStatus && (
                   <span
@@ -1799,7 +1819,7 @@ export default function App() {
             {unparsedDocs.length} document{unparsedDocs.length === 1 ? '' : 's'} not parsed by AI
           </strong>
           <span className="muted tiny">
-            {autoParseReady ? 'waiting for the parser to start…' : `auto-parse off — ${autoParseReason}`}
+            {autoParseReady ? `next parse: ${who}` : `auto-parse off — ${autoParseReason}`}
           </span>
           {autoParseReady && (
             <button
@@ -1809,7 +1829,7 @@ export default function App() {
                 const waiting = orderForParsing(docsAwaitingAi(docsRef.current))
                 for (const doc of waiting) queueAutoAnalyze(doc)
                 setNote(
-                  `Parsing ${waiting.length} document${waiting.length === 1 ? '' : 's'} with local AI — ${orderNote(waiting)}.`,
+                  `Parsing ${waiting.length} document${waiting.length === 1 ? '' : 's'} with ${who} — ${orderNote(waiting)}.`,
                 )
               }}
             >
@@ -2240,7 +2260,7 @@ export default function App() {
               onAnalyze={analyzeOne}
               onRead={() => setReaderId(doc.id)}
               onRemove={removeDoc}
-              modelName={settings.model}
+              modelName={who}
             />
           ))}
 

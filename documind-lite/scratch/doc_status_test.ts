@@ -17,6 +17,16 @@ const shape = (over: Record<string, unknown> = {}) => ({
 // 1. The ordinary states.
 check('a document still being read', docStatusLabel(shape({ status: 'reading', extraction: undefined })), 'reading text…')
 check('a document the model is working on', docStatusLabel(shape({ status: 'analyzing', aiProgress: 42 })), 'running local AI… 42%')
+check(
+  'a running parse names the model that was passed in',
+  docStatusLabel(shape({ status: 'analyzing', aiProgress: 42 }), 'Grok · grok-4.7'),
+  'running Grok · grok-4.7… 42%',
+)
+check(
+  'a finished parse names the model that produced it',
+  docStatusLabel(shape({ extraction: { mode: 'ai', model: 'grok-4.7' } })),
+  'done with grok-4.7',
+)
 check('a document that could not be read', docStatusLabel(shape({ status: 'error' })), 'could not read file')
 check('a document waiting for the model', docStatusLabel(shape({ pendingAi: true })), 'AI queued…')
 check('a document parsed with AI', docStatusLabel(shape({ extraction: { mode: 'ai' } })), 'done with local AI')

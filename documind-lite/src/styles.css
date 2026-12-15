@@ -5558,6 +5558,7 @@ code {
 
   .badge {
     font-size: 11.5px;
+    white-space: normal;
   }
 
   .composer {

@@ -3,7 +3,9 @@ import { allFeatures } from '../src/lib/features.ts'
 import {
   AI_PROVIDERS,
   defaultProviderUrl,
+  headerStatusLabel,
   modelChoices,
+  parserStatusName,
   providerByMode,
 } from '../src/lib/providers.ts'
 import type { ServerMode } from '../src/lib/ollama.ts'
@@ -78,6 +80,43 @@ check(
   [{ name: 'local-model', size: 0 }],
 )
 check('an empty selection adds nothing', modelChoices('ollama', [], '   '), [])
+
+// The header has to name the model that is parsing, not a generic "local AI".
+check('Grok is named with its model', parserStatusName('grok', 'grok-4.7'), 'Grok · grok-4.7')
+check('DeepSeek drops the API suffix', parserStatusName('deepseek', 'deepseek-chat'), 'DeepSeek · deepseek-chat')
+check('Ollama is named with its model', parserStatusName('ollama', 'llama3.2'), 'Ollama · llama3.2')
+check('LM Studio is named with its model', parserStatusName('openai', 'qwen2.5'), 'LM Studio · qwen2.5')
+check('a provider with no model yet is still named', parserStatusName('grok', '  '), 'Grok')
+check(
+  'a running parse says who is doing it',
+  headerStatusLabel({ mode: 'grok', model: 'grok-4.7', useAI: true, activity: 'parsing' }),
+  'Parsing with Grok · grok-4.7',
+)
+check(
+  'an idle live server still names the model that will parse',
+  headerStatusLabel({ mode: 'ollama', model: 'llama3.2', useAI: true, activity: 'ready' }),
+  'Ollama · llama3.2',
+)
+check(
+  'a check in progress names the model being checked',
+  headerStatusLabel({ mode: 'deepseek', model: 'deepseek-chat', useAI: true, activity: 'checking' }),
+  'Checking DeepSeek · deepseek-chat…',
+)
+check(
+  'a problem keeps the specific reason',
+  headerStatusLabel({ mode: 'grok', model: 'grok-4.7', useAI: true, activity: 'problem', problem: 'Grok — no key here' }),
+  'Grok — no key here',
+)
+check(
+  'switched-off AI does not claim a model is parsing',
+  headerStatusLabel({ mode: 'grok', model: 'grok-4.7', useAI: false, activity: 'parsing' }),
+  'AI switched off',
+)
+check(
+  'a leftover reason from another provider is not shown',
+  headerStatusLabel({ mode: 'grok', model: 'grok-4.7', useAI: true, activity: 'problem', problem: 'LM Studio not answering' }),
+  'Checking Grok · grok-4.7…',
+)
 
 // Both screens render the catalog. A hardcoded option is how the two menus drifted apart.
 const screens = ['src/App.tsx', 'src/components/SettingsView.tsx']

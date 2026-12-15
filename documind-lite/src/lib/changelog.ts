@@ -11,6 +11,14 @@ export interface ChangeEntry {
 export const CHANGELOG: ChangeEntry[] = [
   {
     date: '2026-12-14',
+    title: 'The top status names the model that is parsing',
+    items: [
+      'The status at the top of the page says which model is working — "Parsing with Grok · grok-4.7" — instead of "local AI" or "checking the AI server".',
+      'The same line names Ollama, LM Studio, or DeepSeek when one of those is selected, and the browser tab title does too.',
+    ],
+  },
+  {
+    date: '2026-12-14',
     title: 'Grok can parse documents',
     items: [
       'Grok is a choice in AI settings, on the Extract page and in Settings, next to Ollama, LM Studio and DeepSeek.',

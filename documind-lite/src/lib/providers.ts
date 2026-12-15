@@ -110,6 +110,40 @@ export function useProviderLabel(mode: ServerMode): string {
   return `Use ${provider.name.replace(/ API$/, '')}`
 }
 
+/** "Grok · grok-4.7" — the model the status line names, so it cannot say "local AI" while Grok is selected. */
+export function parserStatusName(mode: ServerMode, model: string): string {
+  const who = providerByMode(mode).name.replace(/ API$/, '')
+  const chosen = model.trim()
+  return chosen ? `${who} · ${chosen}` : who
+}
+
+export type HeaderActivity = 'parsing' | 'checking' | 'ready' | 'off' | 'problem'
+
+/**
+ * The badge at the top of the page. While a document is being parsed it says who is doing it
+ * ("Parsing with Grok · grok-4.7"). Otherwise it names the model that will be used.
+ */
+export function headerStatusLabel(input: {
+  mode: ServerMode
+  model: string
+  useAI: boolean
+  activity: HeaderActivity
+  problem?: string
+}): string {
+  if (!input.useAI || input.activity === 'off') return 'AI switched off'
+  const who = parserStatusName(input.mode, input.model)
+  if (input.activity === 'parsing') return `Parsing with ${who}`
+  if (input.activity === 'checking') return `Checking ${who}…`
+  if (input.activity === 'problem') {
+    const reason = input.problem?.trim() || ''
+    const short = providerByMode(input.mode).name.replace(/ API$/, '')
+    // A reason left over from the previous provider must not stay on screen after the choice changes.
+    if (reason && (reason.includes(short) || reason.includes(providerByMode(input.mode).name))) return reason
+    return reason ? `Checking ${who}…` : `${who} not answering`
+  }
+  return who
+}
+
 export interface ListedModel {
   name: string
   size: number
