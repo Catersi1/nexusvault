@@ -132,6 +132,9 @@ export const FEATURE_AREAS: FeatureArea[] = [
       { name: 'Connections matrix', what: 'A heat grid of shared documents between entities; the diagonal is each entity own documents.', needsNetwork: 'no' },
       { name: 'Pair evidence', what: 'Tap any matrix cell or connection to see the exact sentences naming both sides.', needsNetwork: 'no' },
       { name: 'Why someone matters', what: 'A one-line "who is who" for each entity, plus an on-the-case flag.', needsNetwork: 'no' },
+      { name: 'Connection options', what: 'Filter by kind, case, or a name, change the order, and choose how many names the matrix holds.', needsNetwork: 'no' },
+      { name: 'Named links', what: 'The verbs the documents state, and the verbs on wiki pages, listed and openable.', needsNetwork: 'no' },
+      { name: 'Chain between two names', what: 'The shortest path through a shared document or a named link, including a person in between.', needsNetwork: 'no' },
     ],
   },
   {

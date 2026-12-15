@@ -11,6 +11,14 @@ export interface ChangeEntry {
 export const CHANGELOG: ChangeEntry[] = [
   {
     date: '2026-12-15',
+    title: 'Connections can be filtered, and a chain can be followed',
+    items: [
+      'Kind, case, name, order, and matrix size narrow the picture. The verbs the documents state, and the verbs on wiki pages, are listed.',
+      'Chain between two names follows the shortest path, including a person they both meet.',
+    ],
+  },
+  {
+    date: '2026-12-15',
     title: 'Research can find files, FTP addresses and mail addresses',
     items: [
       'A search also asks Zenodo for dataset files, DOAJ for open-access articles, and Europe PMC for life-science papers.',

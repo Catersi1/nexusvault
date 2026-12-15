@@ -1,5 +1,6 @@
-import type { WorkspaceDoc } from '../types'
+import type { WikiProfile, WorkspaceDoc } from '../types'
 import { entityKey } from './entityClean'
+import { relationshipVerb } from './relationships'
 import { currentTitle, titlesByName, titleWithDates, type TitleFinding } from './titles'
 
 /**
@@ -279,6 +280,131 @@ export function whoLine(profile: EntityProfile): string {
     profile.titles[0] ?? '',
   ].filter(Boolean)
   return parts.join(' · ')
+}
+
+export type ProfileKindFilter = 'all' | EntityProfile['kind']
+export type ProfileScope = 'all' | 'case' | 'linked' | 'alone'
+export type ProfileSort = 'score' | 'documents' | 'connections' | 'name'
+
+/** The slice of the picture the options ask for, in the order those options ask for. */
+export function selectProfiles(
+  profiles: EntityProfile[],
+  options: { kind?: ProfileKindFilter; scope?: ProfileScope; query?: string; sort?: ProfileSort } = {},
+): EntityProfile[] {
+  const query = options.query?.trim().toLowerCase() ?? ''
+  const kind = options.kind ?? 'all'
+  const scope = options.scope ?? 'all'
+  const filtered = profiles.filter((profile) => {
+    if (kind !== 'all' && profile.kind !== kind) return false
+    if (scope === 'case' && !profile.onCase) return false
+    if (scope === 'linked' && profile.connections.length === 0) return false
+    if (scope === 'alone' && profile.connections.length > 0) return false
+    if (query && !`${profile.name} ${profile.titles.join(' ')}`.toLowerCase().includes(query)) return false
+    return true
+  })
+  const sort = options.sort ?? 'score'
+  return [...filtered].sort((a, b) => {
+    if (sort === 'name') return a.name.localeCompare(b.name)
+    if (sort === 'documents') return b.docs - a.docs || a.name.localeCompare(b.name)
+    if (sort === 'connections') return b.connections.length - a.connections.length || a.name.localeCompare(b.name)
+    return b.score - a.score || a.name.localeCompare(b.name)
+  })
+}
+
+export interface NamedLink {
+  from: string
+  to: string
+  verb: string
+  /** The document name, or "wiki" when the link was written on a page. */
+  where: string
+}
+
+/** The verbs the documents state, then the verbs written on wiki pages. Duplicates are dropped. */
+export function namedLinks(docs: WorkspaceDoc[], pages: Pick<WikiProfile, 'name' | 'relationships'>[] = []): NamedLink[] {
+  const out: NamedLink[] = []
+  const seen = new Set<string>()
+  const add = (from: string, to: string, verb: string, where: string) => {
+    const left = from.trim()
+    const right = to.trim()
+    const word = verb.trim()
+    if (!left || !right || !word) return
+    const key = `${entityKey(left)}|${word.toLowerCase()}|${entityKey(right)}|${where}`
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push({ from: left, to: right, verb: word, where })
+  }
+  for (const doc of docs) {
+    const where = doc.file?.name ?? 'document'
+    for (const rel of doc.extraction?.relationships ?? []) add(rel.subject, rel.object, rel.predicate, where)
+  }
+  for (const page of pages) {
+    for (const rel of page.relationships ?? []) add(page.name, rel.target, relationshipVerb(rel), 'wiki')
+  }
+  return out
+}
+
+export interface PathHop {
+  from: string
+  to: string
+  verb: string
+}
+
+/**
+ * The shortest chain between two names. A named verb is kept ahead of a plain shared document.
+ * Returns null when nothing joins them.
+ */
+export function connectionPath(
+  profiles: EntityProfile[],
+  links: NamedLink[],
+  fromName: string,
+  toName: string,
+): PathHop[] | null {
+  const start = entityKey(fromName)
+  const goal = entityKey(toName)
+  if (!start || !goal || start === goal) return null
+  const nameOf = new Map<string, string>()
+  const neighbors = new Map<string, { key: string; verb: string }[]>()
+  const join = (leftName: string, rightName: string, verb: string) => {
+    const left = entityKey(leftName)
+    const right = entityKey(rightName)
+    if (!left || !right || left === right) return
+    if (!nameOf.has(left)) nameOf.set(left, leftName.trim())
+    if (!nameOf.has(right)) nameOf.set(right, rightName.trim())
+    const list = neighbors.get(left) ?? []
+    if (!list.some((item) => item.key === right)) list.push({ key: right, verb })
+    neighbors.set(left, list)
+  }
+  for (const link of links) join(link.from, link.to, link.verb)
+  for (const profile of profiles) {
+    if (!nameOf.has(profile.key)) nameOf.set(profile.key, profile.name)
+    for (const other of profile.connections) join(profile.name, other, 'shares a document')
+  }
+  const prev = new Map<string, { key: string; verb: string }>()
+  const seen = new Set<string>([start])
+  const queue = [start]
+  while (queue.length > 0) {
+    const current = queue.shift()!
+    if (current === goal) break
+    for (const next of neighbors.get(current) ?? []) {
+      if (seen.has(next.key)) continue
+      seen.add(next.key)
+      prev.set(next.key, { key: current, verb: next.verb })
+      queue.push(next.key)
+    }
+  }
+  if (!seen.has(goal)) return null
+  const hops: PathHop[] = []
+  let cursor = goal
+  const guard = new Set<string>()
+  while (cursor !== start) {
+    if (guard.has(cursor)) return null
+    guard.add(cursor)
+    const step = prev.get(cursor)
+    if (!step) return null
+    hops.push({ from: nameOf.get(step.key) ?? step.key, to: nameOf.get(cursor) ?? cursor, verb: step.verb })
+    cursor = step.key
+  }
+  return hops.reverse()
 }
 
 /** Why a profile ranks where it does, in words — the score must never be a black box. */

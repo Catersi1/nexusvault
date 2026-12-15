@@ -1,6 +1,9 @@
 import {
+  connectionPath,
   cooccurrence,
   entityProfiles,
+  namedLinks,
+  selectProfiles,
   scoreOf,
   sharedDocuments,
   sharedSentences,
@@ -157,7 +160,34 @@ check('an unknown entity shares nothing', sharedSentences(docs, 'Nobody Here', '
 checkTrue('the who-line says what and how much', /person/.test(whoLine(byName.get('Marcus Webb')!)))
 checkTrue('the who-line includes the title', /Purchasing Manager/.test(whoLine(byName.get('Marcus Webb')!)))
 
-// 9. Nothing parsed means nothing invented.
+// 9. Options narrow the picture without dropping the underlying list.
+check('people only', selectProfiles(profiles, { kind: 'person' }).map((profile) => profile.name).sort(), ['Dana Reed', 'Marcus Webb'])
+check('places only', selectProfiles(profiles, { kind: 'place' }).map((profile) => profile.name), ['Tulsa, Oklahoma'])
+check('on the case keeps the kept actor', selectProfiles(profiles, { scope: 'case' }).some((profile) => profile.name === 'Dana Reed'), true)
+check('a name search finds the title too', selectProfiles(profiles, { query: 'purchasing' }).map((profile) => profile.name), ['Marcus Webb'])
+check('name order starts with Dana', selectProfiles(profiles, { sort: 'name' })[0].name, 'Dana Reed')
+
+const links = namedLinks(docs, [
+  { name: 'Dana Reed', relationships: [{ target: 'Marcus Webb', type: 'Friend', kind: 'friend' }] },
+])
+checkTrue('a document verb is kept', links.some((link) => link.from === 'Marcus Webb' && link.verb === 'works for' && link.to === 'Northwind Traders' && link.where === 'a.txt'))
+checkTrue('a wiki verb is kept', links.some((link) => link.from === 'Dana Reed' && link.to === 'Marcus Webb' && link.where === 'wiki'))
+check('the same verb in the same place is not listed twice', links.filter((link) => link.verb === 'works for' && link.where === 'a.txt').length, 1)
+
+check(
+  'a named verb is used before a shared document',
+  connectionPath(profiles, links, 'Marcus Webb', 'Northwind Traders')?.map((hop) => hop.verb),
+  ['works for'],
+)
+check(
+  'an indirect chain goes through the person they both meet',
+  connectionPath(profiles, links, 'Dana Reed', 'Oklahoma Bar Association')?.map((hop) => hop.to),
+  ['Marcus Webb', 'Oklahoma Bar Association'],
+)
+check('two names with no chain stay apart', connectionPath(profiles, [], 'Dana Reed', 'Nobody'), null)
+check('a name is not a chain to itself', connectionPath(profiles, links, 'Marcus Webb', 'Marcus Webb'), null)
+
+// 10. Nothing parsed means nothing invented.
 check('an empty vault makes no profiles', entityProfiles([]), [])
 check('an empty vault makes no matrix', cooccurrence([], [], 12).names, [])
 

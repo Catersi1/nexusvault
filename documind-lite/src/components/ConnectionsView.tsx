@@ -1,14 +1,20 @@
 import { useMemo, useState } from 'react'
 import { documentActors, documentFacts, evidenceFor } from '../lib/caseGraph'
 import {
+  connectionPath,
   cooccurrence,
   entityProfiles,
+  namedLinks,
+  selectProfiles,
   sharedDocuments,
   sharedSentences,
   significanceTiers,
   tierLabel,
   whoLine,
   whyLines,
+  type ProfileKindFilter,
+  type ProfileScope,
+  type ProfileSort,
 } from '../lib/connections'
 import { entityKey } from '../lib/entityClean'
 import {
@@ -64,6 +70,13 @@ export function ConnectionsView({ docs, project, setProject }: Props) {
   const [formNote, setFormNote] = useState('')
   const [dragKey, setDragKey] = useState<string | null>(null)
   const [overTier, setOverTier] = useState<number | null>(null)
+  const [kindFilter, setKindFilter] = useState<ProfileKindFilter>('all')
+  const [scope, setScope] = useState<ProfileScope>('all')
+  const [sortBy, setSortBy] = useState<ProfileSort>('score')
+  const [nameQuery, setNameQuery] = useState('')
+  const [matrixLimit, setMatrixLimit] = useState(12)
+  const [pathFrom, setPathFrom] = useState('')
+  const [pathTo, setPathTo] = useState('')
 
   const caseFacts = useMemo(() => {
     const kept = project.caseLogic?.facts ?? []
@@ -85,8 +98,27 @@ export function ConnectionsView({ docs, project, setProject }: Props) {
     [docs, project.titleFindings, caseFacts, caseActors],
   )
 
-  const tiers = useMemo(() => significanceTiers(profiles), [profiles])
-  const matrix = useMemo(() => cooccurrence(docs, profiles, 12), [docs, profiles])
+  const shown = useMemo(
+    () => selectProfiles(profiles, { kind: kindFilter, scope, query: nameQuery, sort: sortBy }),
+    [profiles, kindFilter, scope, nameQuery, sortBy],
+  )
+  const links = useMemo(() => namedLinks(docs, project.wikis ?? []), [docs, project.wikis])
+  const visibleLinks = useMemo(() => {
+    const allowed = new Set(shown.map((profile) => profile.key))
+    const query = nameQuery.trim().toLowerCase()
+    return links.filter((link) => {
+      const text = `${link.from} ${link.verb} ${link.to}`.toLowerCase()
+      if (query && !text.includes(query)) return false
+      if (kindFilter === 'all' && scope === 'all' && !query) return true
+      return allowed.has(entityKey(link.from)) || allowed.has(entityKey(link.to))
+    })
+  }, [links, shown, nameQuery, kindFilter, scope])
+  const path = useMemo(
+    () => (pathFrom.trim() && pathTo.trim() ? connectionPath(profiles, links, pathFrom, pathTo) : null),
+    [profiles, links, pathFrom, pathTo],
+  )
+  const tiers = useMemo(() => significanceTiers(shown), [shown])
+  const matrix = useMemo(() => cooccurrence(docs, shown, matrixLimit), [docs, shown, matrixLimit])
   const pyramids = project.pyramids ?? []
   const active = pyramids.find((pyramid) => pyramid.id === project.activePyramidId) ?? null
   const selected = profiles.find((profile) => profile.key === selectedKey) ?? null
@@ -249,6 +281,58 @@ export function ConnectionsView({ docs, project, setProject }: Props) {
             </span>
           </div>
         </div>
+
+        {profiles.length > 0 && (
+          <div className="pyramid-toolbar">
+            <label className="field">
+              <span>Find</span>
+              <input
+                aria-label="Find a name"
+                value={nameQuery}
+                onChange={(event) => setNameQuery(event.target.value)}
+                placeholder="Name or title"
+              />
+            </label>
+            <label className="field">
+              <span>Kind</span>
+              <select aria-label="Kind of entity" value={kindFilter} onChange={(event) => setKindFilter(event.target.value as ProfileKindFilter)}>
+                <option value="all">Everyone</option>
+                <option value="person">People</option>
+                <option value="organization">Organizations</option>
+                <option value="place">Places</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>Show</span>
+              <select aria-label="Show" value={scope} onChange={(event) => setScope(event.target.value as ProfileScope)}>
+                <option value="all">All of them</option>
+                <option value="case">On the case</option>
+                <option value="linked">Linked to someone</option>
+                <option value="alone">Named alone</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>Order</span>
+              <select aria-label="Order" value={sortBy} onChange={(event) => setSortBy(event.target.value as ProfileSort)}>
+                <option value="score">Significance</option>
+                <option value="documents">Documents</option>
+                <option value="connections">Connections</option>
+                <option value="name">Name</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>Matrix</span>
+              <select aria-label="Matrix size" value={matrixLimit} onChange={(event) => setMatrixLimit(Number(event.target.value))}>
+                <option value={8}>8 names</option>
+                <option value={12}>12 names</option>
+                <option value={24}>24 names</option>
+              </select>
+            </label>
+            <span className="muted tiny">
+              {shown.length} of {profiles.length} · {visibleLinks.length} named link{visibleLinks.length === 1 ? '' : 's'}
+            </span>
+          </div>
+        )}
 
         <div className="pyramid-toolbar">
           {(pyramids.length > 0 || profiles.length > 0) && (
@@ -714,13 +798,81 @@ export function ConnectionsView({ docs, project, setProject }: Props) {
         )}
 
         {profiles.length > 0 && (
+          <section className="connections-detail">
+            <h5>Chain between two names</h5>
+            <div className="pyramid-toolbar">
+              <label className="field">
+                <span>From</span>
+                <input aria-label="Chain from" list="connection-names" value={pathFrom} onChange={(event) => setPathFrom(event.target.value)} />
+              </label>
+              <label className="field">
+                <span>To</span>
+                <input aria-label="Chain to" list="connection-names" value={pathTo} onChange={(event) => setPathTo(event.target.value)} />
+              </label>
+              <datalist id="connection-names">
+                {profiles.map((profile) => (
+                  <option key={profile.key} value={profile.name} />
+                ))}
+              </datalist>
+            </div>
+            {pathFrom.trim() && pathTo.trim() && entityKey(pathFrom) === entityKey(pathTo) && (
+              <p className="muted tiny">That is the same name.</p>
+            )}
+            {pathFrom.trim() && pathTo.trim() && entityKey(pathFrom) !== entityKey(pathTo) && path && (
+              <p>
+                {path.map((hop, index) => (
+                  <span key={`${hop.from}-${hop.to}-${index}`}>
+                    <b>{hop.from}</b> {hop.verb} <b>{hop.to}</b>
+                    {index < path.length - 1 ? ' · ' : ''}
+                  </span>
+                ))}
+              </p>
+            )}
+            {pathFrom.trim() && pathTo.trim() && entityKey(pathFrom) !== entityKey(pathTo) && !path && (
+              <p className="muted tiny">No chain of shared documents or named links joins those two.</p>
+            )}
+          </section>
+        )}
+
+        {visibleLinks.length > 0 && (
+          <section className="connections-detail">
+            <h5>Named links ({visibleLinks.length})</h5>
+            <div className="connections-list">
+            <ul>
+              {visibleLinks.slice(0, 40).map((link) => (
+                <li key={`${link.from}|${link.verb}|${link.to}|${link.where}`}>
+                  <button
+                    className="keyword-hit"
+                    type="button"
+                    onClick={() => {
+                      setPair({ a: link.from, b: link.to })
+                      setSelectedKey(null)
+                      setSingleEvidence(null)
+                    }}
+                  >
+                    {link.from} {link.verb} {link.to}
+                  </button>
+                  <span className="muted tiny"> {link.where}</span>
+                </li>
+              ))}
+            </ul>
+            </div>
+            {visibleLinks.length > 40 && <p className="muted tiny">Showing 40 of {visibleLinks.length}.</p>}
+          </section>
+        )}
+
+        {profiles.length > 0 && shown.length === 0 && (
+          <p className="muted tiny">Nothing matches these options. The full list is still {profiles.length}.</p>
+        )}
+
+        {shown.length > 0 && (
         <section className="connections-matrix">
           <div className="card-head">
             <div>
               <h5>Connections matrix</h5>
               <span className="muted tiny">
-                Documents naming both entities. The diagonal is how many name that entity alone. Tap a cell for the
-                sentences.
+                Documents naming both entities, for the names these options keep. The diagonal is how many name that
+                entity alone. Tap a cell for the sentences.
               </span>
             </div>
           </div>
@@ -769,9 +921,9 @@ export function ConnectionsView({ docs, project, setProject }: Props) {
               </tbody>
             </table>
           </div>
-          {profiles.length > matrix.names.length && (
+          {shown.length > matrix.names.length && (
             <p className="muted tiny">
-              Showing the {matrix.names.length} most significant of {profiles.length}. The rest stay in the document ranking.
+              Showing the {matrix.names.length} highest of {shown.length} that match these options.
             </p>
           )}
         </section>
