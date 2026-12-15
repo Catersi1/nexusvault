@@ -1,6 +1,6 @@
 import { CHANGELOG } from './changelog'
 import { FEATURE_AREAS, featureCount, offlineFeatureCount } from './features'
-import { buildPdf, type PdfSection } from './pdf'
+import { buildPdf, downloadPdf, type PdfSection } from './pdf'
 
 /**
  * The feature guide PDF. Built from the same list the Settings tab renders, so the document cannot
@@ -110,4 +110,11 @@ export function buildFeatureGuidePdf(facts: GuideFacts): Uint8Array {
 /** The name a downloaded guide is saved under, with the date in it so two files never collide. */
 export function guideFileName(iso: string): string {
   return `documind-feature-guide-${iso.slice(0, 10)}.pdf`
+}
+
+/** Save the feature guide, which includes every dated change, and return the file name. */
+export function downloadChangeGuide(facts: GuideFacts): string {
+  const name = guideFileName(facts.generatedAt)
+  downloadPdf(name, buildFeatureGuidePdf(facts))
+  return name
 }

@@ -11,6 +11,13 @@ export interface ChangeEntry {
 export const CHANGELOG: ChangeEntry[] = [
   {
     date: '2026-12-15',
+    title: 'Download the record of every change',
+    items: [
+      'Download changes is on every page, and again in Settings next to the dated list. It saves the PDF of every change in the app.',
+    ],
+  },
+  {
+    date: '2026-12-15',
     title: 'Wiki relationships name the real connection',
     items: [
       'A wiki link is a defined relationship, such as works for, owns, located in, or opposes, and the other page records the inverse.',

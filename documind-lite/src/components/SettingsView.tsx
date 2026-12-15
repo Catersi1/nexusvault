@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CHANGELOG } from '../lib/changelog'
 import { FEATURE_AREAS, featureCount, offlineFeatureCount } from '../lib/features'
-import { buildFeatureGuidePdf, guideFileName, stamp } from '../lib/guide'
-import { downloadPdf } from '../lib/pdf'
+import { downloadChangeGuide, stamp } from '../lib/guide'
 import { fmtBytes } from '../lib/util'
 import { AI_PROVIDERS, cloudKey, parserStatusName, providerByMode, useProviderLabel } from '../lib/providers'
 import type { ServerMode } from '../lib/ollama'
@@ -180,7 +179,7 @@ export function SettingsView({
           (doc.extraction?.places.length ?? 0),
         0,
       )
-      const bytes = buildFeatureGuidePdf({
+      const name = downloadChangeGuide({
         generatedAt,
         docs: docs.length,
         characters: chars,
@@ -195,8 +194,6 @@ export function SettingsView({
         model: settings.model,
         appOrigin: window.location.origin,
       })
-      const name = guideFileName(generatedAt)
-      downloadPdf(name, bytes)
       setMessage(
         `Saved ${name} — ${featureCount()} features in ${FEATURE_AREAS.length} areas, ${CHANGELOG.length} dated changes, generated ${stamp(generatedAt)}.`,
       )
@@ -228,8 +225,8 @@ export function SettingsView({
             </span>
           </div>
           <div className="row">
-            <button className="btn small" onClick={downloadFeatureGuide} title="Every feature, every tab and what changed, as a PDF with the date and time">
-              Feature guide (PDF)
+            <button className="btn small" onClick={downloadFeatureGuide} title="Download the PDF of every change in this app, with the date and time it was made">
+              Download changes
             </button>
             <button className="btn small" onClick={exportAndStamp}>
               Backup vault
@@ -251,6 +248,32 @@ export function SettingsView({
         </div>
 
         {message && <div className="banner">{message}</div>}
+
+        <section className="settings-panel changes-panel">
+          <div className="card-head">
+            <div>
+              <h5>What changed</h5>
+              <span className="muted tiny">{CHANGELOG.length} dated updates in this app</span>
+            </div>
+            <button className="btn small" onClick={downloadFeatureGuide} title="Download the PDF of every change in this app">
+              Download changes (PDF)
+            </button>
+          </div>
+          <ul className="changelog">
+            {CHANGELOG.map((entry) => (
+              <li key={`${entry.date}-${entry.title}`}>
+                <b>
+                  {entry.date} — {entry.title}
+                </b>
+                <ul>
+                  {entry.items.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        </section>
 
         <div className="banner">
           <strong>Keep one tab open.</strong> Multiple tabs share this browser’s IndexedDB vault, so

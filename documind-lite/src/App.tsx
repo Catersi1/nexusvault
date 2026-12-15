@@ -4,6 +4,7 @@ import { heuristicExtract } from './lib/heuristics'
 import { aiFailureLine, describeAiFailure } from './lib/aiFailure'
 import { canStartRun, claimRun, isStale } from './lib/analysisRun'
 import { analyzeWithOllama, listModels, mergeExtract, serverLabel, setDeepseekKey, setGrokKey, setOutputBudget, type ServerMode } from './lib/ollama'
+import { downloadChangeGuide } from './lib/guide'
 import { lmStudioBaseForPage, localNetworkInit } from './lib/localNetwork'
 import { AI_PROVIDERS, cloudKey, defaultProviderUrl, headerStatusLabel, modelChoices, parserStatusName, providerByMode, shouldRetryAi, useProviderLabel } from './lib/providers'
 import { looksTagalog, translateText } from './lib/translate'
@@ -1639,6 +1640,38 @@ export default function App() {
                 </span>
               </div>
               <div className="topbar-right">
+                <button
+                  className="btn small"
+                  onClick={() => {
+                    const generatedAt = new Date().toISOString()
+                    const name = downloadChangeGuide({
+                      generatedAt,
+                      docs: docs.length,
+                      characters: docs.reduce((sum, doc) => sum + (doc.text?.length ?? 0), 0),
+                      entities: docs.reduce(
+                        (sum, doc) =>
+                          sum +
+                          (doc.extraction?.people.length ?? 0) +
+                          (doc.extraction?.organizations.length ?? 0) +
+                          (doc.extraction?.places.length ?? 0),
+                        0,
+                      ),
+                      located: project.locations.length,
+                      provider: activeProvider.cloud
+                        ? activeProvider.name
+                        : settings.mode === 'openai'
+                          ? 'LM Studio (local)'
+                          : 'Ollama (local)',
+                      cloud: activeProvider.cloud,
+                      model: settings.model,
+                      appOrigin: window.location.origin,
+                    })
+                    setNote(`Saved ${name} — every change in this app.`)
+                  }}
+                  title="Download the PDF of every change in this app"
+                >
+                  Download changes
+                </button>
                 <a
                   className="btn small live-link-btn"
                   href={liveHref || plainWikiHref}
