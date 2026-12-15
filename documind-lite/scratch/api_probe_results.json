@@ -1,0 +1,191 @@
+[
+ {
+  "source": "wikidata-search",
+  "status": 429,
+  "cors": "-",
+  "type": "text/html",
+  "bytes": 2000
+ },
+ {
+  "source": "wikidata-entity",
+  "status": 429,
+  "cors": "-",
+  "type": "text/html",
+  "bytes": 2000
+ },
+ {
+  "source": "wikidata-sparql",
+  "status": 429,
+  "cors": "-",
+  "type": "text/html",
+  "bytes": 2000
+ },
+ {
+  "source": "openlibrary",
+  "status": 200,
+  "cors": "*",
+  "type": "application/json",
+  "bytes": 1838
+ },
+ {
+  "source": "internet-archive",
+  "status": 200,
+  "cors": "*",
+  "type": "application/json",
+  "bytes": 717
+ },
+ {
+  "source": "semanticscholar",
+  "status": 429,
+  "cors": "-",
+  "type": "application/json",
+  "bytes": 174
+ },
+ {
+  "source": "semanticscholar-bulk",
+  "status": 200,
+  "cors": "*",
+  "type": "application/json",
+  "bytes": 172790
+ },
+ {
+  "source": "gleif",
+  "status": 200,
+  "cors": "*",
+  "type": "application/json",
+  "bytes": 11130
+ },
+ {
+  "source": "google-books",
+  "status": 429,
+  "cors": "http://127.0.0.1:4175",
+  "type": "application/json",
+  "bytes": 1306
+ },
+ {
+  "source": "arxiv",
+  "status": 200,
+  "cors": "-",
+  "type": "application/atom+xml",
+  "bytes": 8950
+ },
+ {
+  "source": "pubmed-esearch",
+  "status": 200,
+  "cors": "*",
+  "type": "application/json",
+  "bytes": 385
+ },
+ {
+  "source": "sec-edgar-fts",
+  "status": 200,
+  "cors": "-",
+  "type": "application/json",
+  "bytes": 149922
+ },
+ {
+  "source": "courtlistener",
+  "status": 401,
+  "cors": "http://127.0.0.1:4175",
+  "type": "application/json",
+  "bytes": 58
+ },
+ {
+  "source": "govtrack",
+  "status": 403,
+  "cors": "-",
+  "type": "text/html",
+  "bytes": 2000
+ },
+ {
+  "source": "worldbank",
+  "status": 200,
+  "cors": "*",
+  "type": "application/json",
+  "bytes": 421
+ },
+ {
+  "source": "restcountries",
+  "status": 200,
+  "cors": "*",
+  "type": "application/json",
+  "bytes": 313
+ },
+ {
+  "source": "open-meteo",
+  "status": 200,
+  "cors": "*",
+  "type": "application/json",
+  "bytes": 325
+ },
+ {
+  "source": "nominatim",
+  "status": 629,
+  "cors": "-",
+  "type": "text/html",
+  "bytes": 437
+ },
+ {
+  "source": "overpass",
+  "status": "ERR",
+  "cors": "-",
+  "type": "-",
+  "bytes": 0
+ },
+ {
+  "source": "dbpedia",
+  "status": 200,
+  "cors": "http://127.0.0.1:4175",
+  "type": "application/json",
+  "bytes": 400000
+ },
+ {
+  "source": "datagov-ckan",
+  "status": 404,
+  "cors": "-",
+  "type": "application/json",
+  "bytes": 36
+ },
+ {
+  "source": "usgs-earthquake",
+  "status": 200,
+  "cors": "*",
+  "type": "application/json",
+  "bytes": 947
+ },
+ {
+  "source": "opencorporates",
+  "status": 401,
+  "cors": "-",
+  "type": "application/json",
+  "bytes": 83
+ },
+ {
+  "source": "opensanctions",
+  "status": 401,
+  "cors": "-",
+  "type": "application/json",
+  "bytes": 33
+ },
+ {
+  "source": "crossref",
+  "status": 200,
+  "cors": "*",
+  "type": "application/json",
+  "bytes": 2424
+ },
+ {
+  "source": "openalex",
+  "status": 200,
+  "cors": "*",
+  "type": "application/json",
+  "bytes": 46374
+ },
+ {
+  "source": "wikipedia",
+  "status": 429,
+  "cors": "-",
+  "type": "text/html",
+  "bytes": 2000
+ }
+]

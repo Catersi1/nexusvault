@@ -1,0 +1,22 @@
+INV-2026-1209
+PO-88213
+Miza Dont Trip
+Shawnee, OK
+Acme Supply
+Warehouse A
+December 12, 2026
+Terms: Net 30
+Subtotal: $4,820.00
+Tax: $385.60
+Total Due: $5,205.60
+Items:
+1. Widget 1 ............... 2 x $13.00 .... $26.00
+2. Widget 2 ............... 3 x $16.00 .... $48.00
+3. Widget 3 ............... 4 x $19.00 .... $76.00
+4. Widget 4 ............... 5 x $22.00 .... $110.00
+5. Widget 5 ............... 6 x $25.00 .... $150.00
+Ship to: 123 Industrial Blvd, Oklahoma City, OK 73102
+Deliver to: Warehouse A, Shawnee OK
+Action items:
+- Please send the revised schedule by Friday.
+- Confirm all 25 widgets ship together.
