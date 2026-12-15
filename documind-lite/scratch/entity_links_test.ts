@@ -1,6 +1,6 @@
-import { deriveLinks, inferStance } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/lib/entityLinks'
-import { entityKey } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/lib/entityClean'
-import type { Extraction, WorkspaceDoc } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/types'
+import { deriveLinks, inferStance } from '../src/lib/entityLinks'
+import { entityKey } from '../src/lib/entityClean'
+import type { Extraction, WorkspaceDoc } from '../src/types'
 
 let failures = 0
 const eq = (label: string, actual: unknown, expected: unknown) => {

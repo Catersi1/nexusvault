@@ -54,5 +54,5 @@ export function describeAiFailure(raw: string): AiFailure {
 /** The line shown on a document card and in the warnings list when the AI step failed. */
 export function aiFailureLine(raw: string): string {
   const { short, advice } = describeAiFailure(raw)
-  return `Local AI did not finish this document: ${short}. ${advice}`
+  return `AI did not finish this document: ${short}. ${advice}`
 }

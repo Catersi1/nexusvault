@@ -1,5 +1,5 @@
-import { docFromFile, storedFromDoc } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/lib/vault'
-import type { Extraction } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/types'
+import { docFromFile, storedFromDoc } from '../src/lib/vault'
+import type { Extraction } from '../src/types'
 
 let failures = 0
 const eq = (label: string, actual: unknown, expected: unknown) => {

@@ -15,6 +15,7 @@ export const CHANGELOG: ChangeEntry[] = [
     items: [
       'The status at the top of the page says which model is working — "Parsing with Grok · grok-4.7" — instead of "local AI" or "checking the AI server".',
       'The same line names Ollama, LM Studio, or DeepSeek when one of those is selected, and the browser tab title does too.',
+      'Switching providers clears the previous server’s error, so a failed local check is not shown as Grok being down. The feature guide says Grok sends text off this machine.',
     ],
   },
   {

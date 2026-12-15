@@ -1,5 +1,5 @@
-import { groupProfiles, profileReviewItems } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/components/WikiView'
-import type { WikiProfile, WorkspaceDoc } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/types'
+import { groupProfiles, profileReviewItems } from '../src/components/WikiView'
+import type { WikiProfile, WorkspaceDoc } from '../src/types'
 
 let failures = 0
 const eq = (label: string, actual: unknown, expected: unknown) => {

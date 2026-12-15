@@ -1,4 +1,4 @@
-import { docsAwaitingAi, isNonChatModel, pickDefaultModel } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/lib/models'
+import { docsAwaitingAi, isNonChatModel, pickDefaultModel } from '../src/lib/models'
 
 let failures = 0
 const eq = (label: string, actual: unknown, expected: unknown) => {

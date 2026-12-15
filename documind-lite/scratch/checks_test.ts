@@ -1,5 +1,5 @@
-import { heuristicExtract } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/lib/heuristics'
-import { consistencyChecks } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/lib/checks'
+import { heuristicExtract } from '../src/lib/heuristics'
+import { consistencyChecks } from '../src/lib/checks'
 
 let failures = 0
 const eq = (label: string, actual: unknown, expected: unknown) => {

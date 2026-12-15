@@ -1,5 +1,5 @@
-import { tagPerson, titleForPerson, titlesByKey } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/lib/people'
-import { emptyProject, type ProjectState, type WikiProfile } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/types.ts'
+import { tagPerson, titleForPerson, titlesByKey } from '../src/lib/people'
+import { emptyProject, type ProjectState, type WikiProfile } from '../src/types.ts'
 
 let failures = 0
 const eq = (label: string, actual: unknown, expected: unknown) => {

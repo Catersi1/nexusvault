@@ -1,5 +1,5 @@
-import { buildTimeline } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/components/TimelineView'
-import type { Extraction } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/types'
+import { buildTimeline } from '../src/components/TimelineView'
+import type { Extraction } from '../src/types'
 
 let failures = 0
 const eq = (label: string, actual: unknown, expected: unknown) => {

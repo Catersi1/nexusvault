@@ -1,4 +1,4 @@
-import { heuristicExtract } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/lib/heuristics'
+import { heuristicExtract } from '../src/lib/heuristics'
 
 const SAMPLE = `ACME SUPPLY CO.
 123 Industrial Blvd, Oklahoma City, OK 73102

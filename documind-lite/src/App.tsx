@@ -3,7 +3,7 @@ import { extractFileText } from './lib/files'
 import { heuristicExtract } from './lib/heuristics'
 import { aiFailureLine, describeAiFailure } from './lib/aiFailure'
 import { canStartRun, claimRun, isStale } from './lib/analysisRun'
-import { analyzeWithOllama, listModels, mergeExtract, setDeepseekKey, setGrokKey, setOutputBudget, type ServerMode } from './lib/ollama'
+import { analyzeWithOllama, listModels, mergeExtract, serverLabel, setDeepseekKey, setGrokKey, setOutputBudget, type ServerMode } from './lib/ollama'
 import { AI_PROVIDERS, cloudKey, defaultProviderUrl, headerStatusLabel, modelChoices, parserStatusName, providerByMode, useProviderLabel } from './lib/providers'
 import { looksTagalog, translateText } from './lib/translate'
 import type {
@@ -980,6 +980,8 @@ export default function App() {
   }, [settings.mode, settings.baseUrl, settings.apiKey, settings.grokKey, settings.useAI, projectLoaded])
 
   const changeMode = (mode: ServerMode) => {
+    // A failure from the previous server must not be shown as this provider being down.
+    setModelError('')
     const next = providerByMode(mode)
     if (next.cloud) {
       // The endpoint is fixed and the models are known, so nothing is fetched until a key is given.
@@ -1263,7 +1265,7 @@ export default function App() {
                 ...base.warnings,
                 `${aiFailureLine(reason)}${oom}`,
                 ...(transient
-                  ? ['This looks like the local server was unreachable — it will be retried automatically.']
+                  ? [`This looks like ${serverLabel(settings.mode)} was unreachable — it will be retried automatically.`]
                   : []),
               ],
             },
@@ -1344,7 +1346,9 @@ export default function App() {
     if (autoRuns) for (const doc of created) queueAutoAnalyze(doc)
     setNote(
       `Imported ${created.length} research item${created.length === 1 ? '' : 's'} — parsed locally${
-        autoRuns ? ', sending to the local model next' : ' (local AI is off)'
+        autoRuns
+          ? `, sending to ${parserStatusName(settings.mode, settings.model)} next`
+          : ' (AI is switched off)'
       }.`,
     )
   }
@@ -1357,7 +1361,9 @@ export default function App() {
     resumeAiRef.current = true
     const pending = docsRef.current.filter((d) => d.pendingAi && d.text && d.status !== 'analyzing')
     if (pending.length === 0) return
-    setNote(`Resuming local AI on ${pending.length} document${pending.length === 1 ? '' : 's'}…`)
+    setNote(
+      `Resuming ${parserStatusName(settings.mode, settings.model)} on ${pending.length} document${pending.length === 1 ? '' : 's'}…`,
+    )
     for (const doc of pending) queueAutoAnalyze(doc)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [docs, projectLoaded, settings.useAI, settings.model, settings.autoAnalyze])
@@ -1376,7 +1382,9 @@ export default function App() {
     const controller = new AbortController()
     batchRef.current = controller
     setBatch({ total: targets.length, done: 0, ok: 0, fallback: 0, failed: 0, running: true })
-    setNote(`Running local AI on ${targets.length} document${targets.length === 1 ? '' : 's'}…`)
+    setNote(
+      `Running ${parserStatusName(settings.mode, settings.model)} on ${targets.length} document${targets.length === 1 ? '' : 's'}…`,
+    )
     let ok = 0
     let fallback = 0
     let failed = 0
@@ -1528,7 +1536,7 @@ export default function App() {
   // be parsed by the local model or only read.
   const autoParseReady = settings.useAI && Boolean(settings.model) && settings.autoAnalyze !== false && !modelError
   const autoParseReason = !settings.useAI
-    ? 'local AI is switched off'
+    ? 'AI is switched off'
     : settings.autoAnalyze === false
       ? 'auto-parse is off in Settings'
       : modelError
@@ -1743,7 +1751,9 @@ export default function App() {
           <strong>
             {activeProvider.cloud
               ? cloudKey(settings, settings.mode)
-                ? `${activeProvider.name} could not be reached (${settings.baseUrl}).`
+                ? /401|unauthorized|authentication|invalid api key/i.test(modelError)
+                  ? `${activeProvider.name} rejected the key.`
+                  : `${activeProvider.name} could not be reached (${settings.baseUrl}).`
                 : `No ${activeProvider.keyLabel ?? activeProvider.name + ' key'} yet.`
               : settings.baseUrl.includes('/api/llm')
                 ? 'The site’s AI proxy is not reachable.'

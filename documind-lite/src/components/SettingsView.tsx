@@ -191,6 +191,7 @@ export function SettingsView({
           : settings.mode === 'openai'
             ? 'LM Studio (local)'
             : 'Ollama (local)',
+        cloud: providerByMode(settings.mode).cloud,
         model: settings.model,
         appOrigin: window.location.origin,
       })

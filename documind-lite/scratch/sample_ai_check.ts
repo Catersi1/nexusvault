@@ -1,5 +1,5 @@
-import { heuristicExtract } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/lib/heuristics'
-import { analyzeWithOllama, mergeExtract } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/lib/ollama'
+import { heuristicExtract } from '../src/lib/heuristics'
+import { analyzeWithOllama, mergeExtract } from '../src/lib/ollama'
 
 const SAMPLE = `ACME SUPPLY CO.
 123 Industrial Blvd, Oklahoma City, OK 73102

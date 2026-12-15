@@ -15,8 +15,17 @@ export interface GuideFacts {
   entities: number
   located: number
   provider: string
+  /** True when the selected provider sends document text off this machine. */
+  cloud?: boolean
   model: string
   appOrigin: string
+}
+
+/** Local names stay on this machine. Anything else, including Grok, does not. */
+function providerLeavesTheMachine(facts: GuideFacts): boolean {
+  if (facts.cloud != null) return facts.cloud
+  if (/\(local\)/.test(facts.provider)) return false
+  return facts.provider !== 'Ollama' && facts.provider !== 'LM Studio'
 }
 
 /** "14 December 2026 at 7:43:16 PM" — unambiguous, and includes the time as asked. */
@@ -78,9 +87,9 @@ export function guideSections(facts: GuideFacts): PdfSection[] {
     lines: [
       'Files are read and OCR runs on this machine, with language data bundled into the app.',
       'Documents and the project live in this browser\'s vault, tied to this address. There is no account and nothing is uploaded to the people who made this app.',
-      facts.provider.startsWith('DeepSeek')
-        ? 'The AI provider selected is DeepSeek, a cloud service: the text you send for extraction, summary or translation leaves this machine. Switch to Ollama or LM Studio for anything that must stay here.'
-        : 'The AI provider selected runs on this machine, so document text does not leave it. DeepSeek can be selected instead, for computers that cannot run a capable local model.',
+      providerLeavesTheMachine(facts)
+        ? `The AI provider selected is ${facts.provider.replace(/ API$/, '')}, a cloud service: the text you send for extraction, summary or translation leaves this machine. Switch to Ollama or LM Studio for anything that must stay here.`
+        : 'The AI provider selected runs on this machine, so document text does not leave it. A cloud provider can be selected instead, for computers that cannot run a capable local model.',
       'Online research and geocoding are opt-in per action, and the app says so wherever they are offered.',
       'Place lookup uses a list of 1,251 notable places bundled into the app.',
     ],

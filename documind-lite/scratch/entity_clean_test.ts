@@ -1,8 +1,8 @@
-import { refineEntityList, isStreetFragment } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/lib/entityClean'
-import { heuristicExtract } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/lib/heuristics'
-import { mergeExtract } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/lib/ollama'
-import { entityIndex } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/lib/workspace'
-import type { Extraction, WorkspaceDoc } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/types'
+import { refineEntityList, isStreetFragment } from '../src/lib/entityClean'
+import { heuristicExtract } from '../src/lib/heuristics'
+import { mergeExtract } from '../src/lib/ollama'
+import { entityIndex } from '../src/lib/workspace'
+import type { Extraction, WorkspaceDoc } from '../src/types'
 
 let failures = 0
 const eq = (label: string, actual: unknown, expected: unknown) => {

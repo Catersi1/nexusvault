@@ -9,10 +9,10 @@ import {
   saveProject,
   saveStoredDoc,
   storedFromDoc,
-} from '/Users/mizaelcanalespena/Desktop/documind-lite/src/lib/vault'
-import { normalizeProject } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/lib/workspace'
-import { emptyProject } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/types.ts'
-import type { Extraction } from '/Users/mizaelcanalespena/Desktop/documind-lite/src/types'
+} from '../src/lib/vault'
+import { normalizeProject } from '../src/lib/workspace'
+import { emptyProject } from '../src/types.ts'
+import type { Extraction } from '../src/types'
 
 let failures = 0
 const eq = (label: string, actual: unknown, expected: unknown) => {

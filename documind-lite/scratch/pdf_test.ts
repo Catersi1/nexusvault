@@ -108,6 +108,10 @@ checkTrue('the guide reports the vault', /Documents: 3/.test(flat) && /Character
 checkTrue('the guide names the provider in use', /AI provider selected: DeepSeek API \(model: deepseek-chat\)/.test(flat))
 checkTrue('the guide warns when the provider is a cloud service', /DeepSeek, a cloud service/.test(flat))
 checkTrue('a local provider gets the local wording', /runs on this machine/.test(guideSections({ ...facts, provider: 'Ollama', model: 'llama3' }).flatMap((s) => s.lines).join(' ')))
+checkTrue(
+  'Grok is described as a cloud service',
+  /Grok, a cloud service/.test(guideSections({ ...facts, provider: 'Grok', model: 'grok-4.7', cloud: true }).flatMap((s) => s.lines).join(' ')),
+)
 checkTrue('the changelog is included with dates', /2026-12-14 —/.test(flat))
 
 const guideBytes = buildFeatureGuidePdf(facts)
