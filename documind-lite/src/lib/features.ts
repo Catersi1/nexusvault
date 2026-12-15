@@ -123,9 +123,11 @@ export const FEATURE_AREAS: FeatureArea[] = [
   {
     area: 'Connections',
     tab: 'connections',
-    summary: 'Who is who, ranked by evidence, with the whole web of who-appears-with-whom.',
+    summary: 'Who is who, ranked by the documents or by a pyramid you drag into place.',
     features: [
       { name: 'Significance pyramid', what: 'Entities banded from the apex — the centre of the case — down to the base.', needsNetwork: 'no' },
+      { name: 'Your own pyramid', what: 'A ranking you create from what you know or what you are guessing, including names the documents never mention.', needsNetwork: 'no' },
+      { name: 'Drag the pyramid', what: 'Drag a name onto another rung, or move it up and down. The documents stay as they were.', needsNetwork: 'no' },
       { name: 'Explainable score', what: 'Every rank is the sum of counted parts (documents, connections, relationships, case), shown on tap.', needsNetwork: 'no' },
       { name: 'Connections matrix', what: 'A heat grid of shared documents between entities; the diagonal is each entity own documents.', needsNetwork: 'no' },
       { name: 'Pair evidence', what: 'Tap any matrix cell or connection to see the exact sentences naming both sides.', needsNetwork: 'no' },

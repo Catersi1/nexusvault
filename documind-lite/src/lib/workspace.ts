@@ -22,6 +22,8 @@ export function normalizeProject(project: ProjectState): ProjectState {
     docsVerified: project.docsVerified ?? {},
     peopleTitles: project.peopleTitles ?? {},
     titleFindings: project.titleFindings ?? [],
+    pyramids: project.pyramids ?? [],
+    activePyramidId: project.activePyramidId,
   }
 }
 

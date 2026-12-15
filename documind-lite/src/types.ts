@@ -199,6 +199,34 @@ export interface InterrogateTurn {
   timestamp: string
 }
 
+export type PyramidKind = 'person' | 'organization' | 'place'
+
+/** What a saved ranking is based on: something the user knows, or something they are guessing. */
+export type PyramidBasis = 'known' | 'speculation'
+
+/** One name on a user pyramid. It may be someone the documents never mention. */
+export interface PyramidMember {
+  key: string
+  name: string
+  kind: PyramidKind
+  /** Why the user put them on this rung. */
+  note?: string
+}
+
+/**
+ * A ranking the user owns. The document pyramid stays computed; this one is dragged and edited,
+ * because the user may know more than the documents, or may be laying out a guess.
+ */
+export interface UserPyramid {
+  id: string
+  name: string
+  basis: PyramidBasis
+  /** tiers[0] is the apex. Each tier is ordered left to right. */
+  tiers: PyramidMember[][]
+  tierLabels?: string[]
+  updatedAt: string
+}
+
 export interface ProjectState {
   caseLogic: CaseLogic
   canvasNodes: CanvasNode[]
@@ -219,6 +247,10 @@ export interface ProjectState {
   /** Titles found in the documents, with the sentence that says so. Kept as findings, not one string,
    *  so an old title and its dates survive a promotion. */
   titleFindings?: TitleFinding[]
+  /** Rankings the user built by dragging, from what they know or what they are guessing. */
+  pyramids?: UserPyramid[]
+  /** The saved pyramid the Connections tab is showing. Absent means the document ranking. */
+  activePyramidId?: string
   updatedAt: string
 }
 

@@ -55,6 +55,8 @@ checkTrue('the offline gazetteer is listed as needing no network', features.some
 // 4. The newest work must be in the list, or it is undocumented.
 for (const [needle, why] of [
   ['Significance pyramid', 'the connections pyramid'],
+  ['Your own pyramid', 'a ranking the user creates'],
+  ['Drag the pyramid', 'dragging names between rungs'],
   ['Connections matrix', 'the connections matrix'],
   ['Offline gazetteer', 'offline place lookup'],
   ['Always-visible world map', 'the locations fix'],

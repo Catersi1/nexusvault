@@ -11,6 +11,14 @@ export interface ChangeEntry {
 export const CHANGELOG: ChangeEntry[] = [
   {
     date: '2026-12-15',
+    title: 'The connections pyramid is yours to rearrange',
+    items: [
+      'Drag a name onto another rung, or move it up and down. You can copy the document ranking or start an empty pyramid.',
+      'A pyramid can be what you know or what you are guessing, including names the documents never mention. The documents themselves stay as they were.',
+    ],
+  },
+  {
+    date: '2026-12-15',
     title: 'Download the record of every change',
     items: [
       'Download changes is on every page, and again in Settings next to the dated list. It saves the PDF of every change in the app.',
