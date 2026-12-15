@@ -1,0 +1,6 @@
+Invoice INV-2026-0501
+Vendor: Northwind Traders
+Billed to: Dana Reed
+Ship to: Tulsa, Oklahoma
+Total Due: $1,240.00
+Notes: Please confirm delivery before January 20.

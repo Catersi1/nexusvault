@@ -1,0 +1,8 @@
+WAREHOUSE DISCREPANCY REPORT
+
+Attention: Dana Reed
+Vendor: Northwind Traders
+Ship to: Tulsa, Oklahoma
+
+One Gadget was short-shipped against invoice INV-2026-7777.
+Total variance: $13.00

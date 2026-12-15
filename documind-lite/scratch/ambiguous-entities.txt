@@ -1,0 +1,10 @@
+Invoice INV-2026-1209
+Billed to: Georgia Mason
+Ship to: Atlanta, Georgia
+Attention: Washington Plain
+Vendor: Washington Supply Co.
+Site: Phoenix, Arizona
+Contact: Phoenix Parker
+Second contact: Paris Nelson
+Site: Paris, Texas
+Notes: Jordan Lee will follow up on the revised schedule by Friday.

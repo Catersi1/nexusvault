@@ -1,0 +1,10 @@
+INVOICE INV-2026-7777
+Vendor: Northwind Traders
+Billed to: Dana Reed
+Ship to: Tulsa, Oklahoma
+Items:
+1. Widget ...................... 2 x $13.00 .... $26.00
+2. Gadget ...................... 3 x $16.00 .... $48.00
+Subtotal: $700.00
+Tax: $50.00
+Total Due: $800.00
