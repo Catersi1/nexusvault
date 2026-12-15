@@ -26,6 +26,8 @@ import {
   levelSummary,
   needsSuggestionPass,
   suggestedCount,
+  summaryCredit,
+  summaryCreditSentence,
   type DataLabel,
 } from '../lib/labels'
 import { buildLiveWikiUrl, encodeWikiSnapshot, wikiSnapshotFromLocation } from '../lib/share'
@@ -467,6 +469,7 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
                 category: editCategory,
                 bio: editBio.trim(),
                 bioSource: editBio.trim() && editBio.trim() !== current.bio.trim() ? 'human' : current.bioSource,
+                bioModel: editBio.trim() && editBio.trim() !== current.bio.trim() ? undefined : current.bioModel,
                 keySignals: editSignals.split(',').map((s) => s.trim()).filter(Boolean),
                 valuation: Number(editValuation) || 0,
                 verifiedBy: editVerifiedBy.trim() || undefined,
@@ -591,13 +594,25 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
     })
   }
 
+  const writerName = () => parserStatusName(settings.mode, settings.model)
+
   const generateBio = async (profile: WikiProfile) => {
     setBusy(true)
     try {
-      const bio = await writeBio(profile)
-      if (!bio) return
+      const written = await writeBio(profile)
+      if (!written.text) return
       updateWiki(
-        project.wikis.map((w) => (w.id === profile.id ? { ...w, bio, bioSource: 'ai', lastUpdated: new Date().toISOString() } : w)),
+        project.wikis.map((w) =>
+          w.id === profile.id
+            ? {
+                ...w,
+                bio: written.text,
+                bioSource: written.fromModel ? 'ai' : w.bioSource,
+                bioModel: written.fromModel ? writerName() : undefined,
+                lastUpdated: new Date().toISOString(),
+              }
+            : w,
+        ),
       )
     } finally {
       setBusy(false)
@@ -612,7 +627,7 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
         (d.text ?? '').toLowerCase().includes(profile.name.toLowerCase()),
     )
 
-  const writeBio = async (profile: WikiProfile, signal?: AbortSignal): Promise<string> => {
+  const writeBio = async (profile: WikiProfile, signal?: AbortSignal): Promise<{ text: string; fromModel: boolean }> => {
     const supporting = supportingDocsFor(profile)
     const generated = await askLocal(
       settings,
@@ -621,7 +636,9 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
       // A bio is a few sentences; the budget is whatever Settings allows so it is never starved.
       { signal },
     )
-    return generated.trim() || buildLocalBio(profile, supporting)
+    const text = generated.trim()
+    if (text) return { text, fromModel: true }
+    return { text: buildLocalBio(profile, supporting), fromModel: false }
   }
 
   /**
@@ -642,12 +659,14 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
         const controller = new AbortController()
         const timer = setTimeout(() => controller.abort(), 300000)
         try {
-          const bio = await writeBio(target, controller.signal)
-          if (bio) {
+          const written = await writeBio(target, controller.signal)
+          if (written.text) {
+            const who = writerName()
             patchWiki(target.id, (profile) => ({
               ...profile,
-              bio,
-              bioSource: 'ai',
+              bio: written.text,
+              bioSource: written.fromModel ? 'ai' : profile.bioSource,
+              bioModel: written.fromModel ? who : undefined,
               lastUpdated: new Date().toISOString(),
             }))
           } else {
@@ -1388,7 +1407,7 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
                         <>
                           <p>{profile.bio}</p>
                           <span className={`chip ${profile.bioSource === 'human' ? 'verified' : 'plain'}`}>
-                            {profile.bioSource === 'human' ? 'written by a person' : 'summary written by the local model'}
+                            {summaryCredit(profile)}
                           </span>
                         </>
                       )}
@@ -1527,7 +1546,7 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
                   <>
                     <p>{previewTarget.bio}</p>
                     <span className={`chip ${previewTarget.bioSource === 'human' ? 'verified' : 'plain'}`}>
-                      {previewTarget.bioSource === 'human' ? 'written by a person' : 'summary written by the local model'}
+                      {summaryCredit(previewTarget)}
                     </span>
                   </>
                 ) : (
@@ -1851,13 +1870,11 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
                       <div className="pubwiki-prose">
                         <p className="pubwiki-lead">
                           {wikiPageTarget.bio ||
-                            'Level 1 page: the local model found this entity in the documents, but nobody has written it up yet.'}
+                            'Level 1 page: this entity was found in the documents, and nobody has written it up yet.'}
                         </p>
                         {wikiPageTarget.bio && (
                           <span className={`chip ${wikiPageTarget.bioSource === 'human' ? 'verified' : 'plain'}`}>
-                            {wikiPageTarget.bioSource === 'human'
-                              ? 'summary written by a person'
-                              : 'summary written by the local model'}
+                            {wikiPageTarget.bioSource === 'human' ? 'summary written by a person' : summaryCredit(wikiPageTarget)}
                           </span>
                         )}
 
@@ -2043,7 +2060,7 @@ export function WikiView({ docs, project, setProject, settings, focusEntity }: P
                     <p className="pubwiki-lead">
                       Every entity these documents mention, one page each. {verifiedCount} of{' '}
                       {wikiSource.length} pages have been read and verified by a person (level 2); the rest
-                      are level 1 — extracted by the local model and still waiting for a human.
+                      are level 1 — taken from the documents and still waiting for a person.
                     </p>
 
                     <div className="pubwiki-cards">
@@ -2353,6 +2370,7 @@ ${group.profiles
       new Date(p.lastUpdated).toLocaleDateString(),
     )}</p>
     ${p.bio ? `<p>${esc(p.bio)}</p>` : '<p class="meta">No summary yet.</p>'}
+    ${p.bio ? `<p class="meta">${esc(summaryCreditSentence(p))}</p>` : ''}
     ${p.keySignals.length ? `<p class="meta">Signals: ${esc(p.keySignals.join(' · '))}</p>` : ''}
     ${
       p.relationships.length
@@ -2382,7 +2400,7 @@ ${group.profiles
 <p class="meta">${meta.total} profile(s) &middot; ${meta.verified} human-verified &middot; generated ${esc(meta.generated)}</p>
 ${sections || '<p class="meta">No profiles yet.</p>'}
 <hr>
-<p class="meta">Level 1 = extracted from the documents by the local model. Level 2 = read and verified by a person.</p>
+<p class="meta">Level 1 = taken from the documents. Level 2 = read and verified by a person.</p>
 </body></html>`
 }
 
@@ -2461,5 +2479,5 @@ export function profileReviewItems(profile: WikiProfile, supporting: WorkspaceDo
 function buildLocalBio(profile: WikiProfile, supporting: WorkspaceDoc[]): string {
   const docsText = supporting.map((d) => d.file.name).join(', ') || 'no documents'
   const signals = profile.keySignals.join('; ') || 'no manual signals'
-  return `${profile.name} is a ${profile.category.toLowerCase()} referenced in ${docsText}. Known signals: ${signals}. This profile was built locally from the vault; generate a richer bio when a local model is available.`
+  return `${profile.name} is a ${profile.category.toLowerCase()} referenced in ${docsText}. Known signals: ${signals}. This profile was built from the vault. Generate a richer bio when a model is available.`
 }

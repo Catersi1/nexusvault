@@ -88,8 +88,10 @@ export interface WikiProfile {
   itemChecks?: Record<string, string>
   /** Person title/role the user assigned (author, president, owner…). */
   title?: string
-  /** Who wrote `bio`: the local model, or a person editing the page. */
+  /** Who wrote `bio`: a model, or a person editing the page. */
   bioSource?: 'ai' | 'human'
+  /** The model that wrote `bio`, such as "Grok · grok-4.7". Absent when a person wrote it or the writer was not recorded. */
+  bioModel?: string
   /** When outside suggestions (Wikipedia/API) were fetched for this page, so it happens once. */
   suggestedAt?: string
 }

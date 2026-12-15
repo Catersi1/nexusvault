@@ -7,8 +7,11 @@ import {
   levelSummary,
   needsSuggestionPass,
   suggestedCount,
+  summaryCredit,
+  summaryCreditSentence,
   titleLineFor,
 } from '../src/lib/labels.ts'
+import { publishedHtml } from '../src/components/WikiView.tsx'
 import type { TitleFinding } from '../src/lib/titles.ts'
 
 let failures = 0
@@ -81,7 +84,12 @@ const labels = dataLabels(profile({ bio: 'A supplier contact.' }), [
     origin: { kind: 'wikipedia', title: 'Acme Corp', url: 'https://en.wikipedia.org/wiki/Acme' },
   }),
 ])
-check('the bio is labelled as the model’s work', labels.find((l) => l.what === 'Bio')?.from, 'written by the local model from your documents')
+check('an older bio does not claim a local model', labels.find((l) => l.what === 'Bio')?.from, 'written from your documents')
+check(
+  'a bio names the model that wrote it',
+  dataLabels(profile({ bio: 'A supplier contact.', bioSource: 'ai', bioModel: 'Grok · grok-4.7' }), []).find((l) => l.what === 'Bio')?.from,
+  'written by Grok · grok-4.7 from your documents',
+)
 check('the bio is level 1', labels.find((l) => l.what === 'Bio')?.level, 1)
 check('a document title names its document', labels.find((l) => /Purchasing Manager/.test(l.what))?.from, 'read from agreement.txt')
 check('a Wikipedia suggestion names the article', labels.find((l) => /Director/.test(l.what))?.from, 'suggested by Wikipedia\'s “Acme Corp”')
@@ -120,6 +128,13 @@ const lines = labelLines(
 )
 checkTrue('a label line states its level', lines.some((line) => line.startsWith('[level 0]')))
 checkTrue('a label line states where it came from', lines.some((line) => /Acme/.test(line) && /en\.wikipedia\.org/.test(line)))
+
+const grokPage = profile({ bio: 'A note.', bioSource: 'ai', bioModel: 'Grok · grok-4.7' })
+check('the chip names Grok', summaryCredit(grokPage), 'summary written by Grok · grok-4.7')
+check('a printed page names Grok', summaryCreditSentence(grokPage), 'Summary written by Grok · grok-4.7.')
+const html = publishedHtml([{ label: 'People', profiles: [grokPage] }], { total: 1, verified: 0, generated: '2026-12-14' })
+checkTrue('the printed wiki names the model', html.includes('Summary written by Grok · grok-4.7.'))
+checkTrue('the printed wiki does not call every page local', !html.includes('local model'))
 
 console.log(failures === 0 ? '\nPASS: profile data labels (level 0/1/2, automatic)' : `\n${failures} FAILURES`)
 process.exit(failures === 0 ? 0 : 1)

@@ -4,7 +4,7 @@ import { deleteRevision, loadRevisions, saveRevision, type WikiRevision } from '
 /** How many states of one page are kept. Enough to undo a bad run, small enough to stay light. */
 export const MAX_REVISIONS = 20
 
-type SnapshotFields = Pick<Profile, 'bio' | 'keySignals' | 'relationships' | 'title' | 'verifiedAt' | 'bioSource'>
+type SnapshotFields = Pick<Profile, 'bio' | 'keySignals' | 'relationships' | 'title' | 'verifiedAt' | 'bioSource' | 'bioModel'>
 
 function sameList(a: string[], b: string[]) {
   return a.length === b.length && a.every((item, index) => item === b[index])
@@ -25,6 +25,7 @@ export function revisionDiffers(a: SnapshotFields, b: SnapshotFields): boolean {
     (a.title ?? '') !== (b.title ?? '') ||
     (a.verifiedAt ?? '') !== (b.verifiedAt ?? '') ||
     (a.bioSource ?? 'ai') !== (b.bioSource ?? 'ai') ||
+    (a.bioModel ?? '') !== (b.bioModel ?? '') ||
     !sameList(a.keySignals ?? [], b.keySignals ?? []) ||
     !sameRelationships(a.relationships ?? [], b.relationships ?? [])
   )
@@ -54,6 +55,7 @@ export function snapshotOf(profile: Profile, source: WikiRevision['source'], at 
     title: profile.title,
     verifiedAt: profile.verifiedAt,
     bioSource: profile.bioSource,
+    bioModel: profile.bioModel,
   }
 }
 
@@ -66,6 +68,7 @@ export function revisionToPatch(revision: WikiRevision): Partial<Profile> {
     title: revision.title,
     verifiedAt: revision.verifiedAt,
     bioSource: revision.bioSource,
+    bioModel: revision.bioModel,
     lastUpdated: new Date().toISOString(),
   }
 }
@@ -98,7 +101,7 @@ export function trimRevisions(revisions: WikiRevision[], keep = MAX_REVISIONS): 
 export function revisionLabel(revision: WikiRevision): string {
   const source =
     revision.source === 'ai'
-      ? 'local model'
+      ? revision.bioModel?.trim() || 'model'
       : revision.source === 'verify'
         ? 'verified'
         : revision.source === 'restore'

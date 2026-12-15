@@ -19,6 +19,7 @@ export const CHANGELOG: ChangeEntry[] = [
       'Library, the reader, Interrogate, Case Logic, and the wiki name the same model the header does, so a Grok parse is not labeled “local AI” on those screens.',
       'A Grok parse asks for the shortest reasoning that model allows, caps the wait at 90 seconds, and leaves “parsing” when the call ends instead of staying queued.',
       'The live site calls LM Studio at its LAN address from this browser, instead of a proxy on the public host that cannot see that network.',
+      'A wiki summary names the model that wrote it, such as Grok · grok-4.7, instead of saying every summary came from a local model.',
     ],
   },
   {

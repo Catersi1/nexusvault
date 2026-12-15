@@ -24,6 +24,26 @@ export interface DataLabel {
   quote?: string
 }
 
+/** Where an automatic bio says it came from. A recorded model is named; an older page does not claim a local model. */
+export function bioFromModel(profile: Pick<WikiProfile, 'bioModel'>): string {
+  const who = profile.bioModel?.trim()
+  return who ? `written by ${who} from your documents` : 'written from your documents'
+}
+
+/** The chip under a summary. A person, the named model, or the documents when the writer was not recorded. */
+export function summaryCredit(profile: Pick<WikiProfile, 'bioSource' | 'bioModel'>): string {
+  if (profile.bioSource === 'human') return 'written by a person'
+  const who = profile.bioModel?.trim()
+  return who ? `summary written by ${who}` : 'summary written from your documents'
+}
+
+/** The same credit as a sentence on a printed page. */
+export function summaryCreditSentence(profile: Pick<WikiProfile, 'bioSource' | 'bioModel'>): string {
+  if (profile.bioSource === 'human') return 'Summary written by a person.'
+  const who = profile.bioModel?.trim()
+  return who ? `Summary written by ${who}.` : 'Summary written from your documents.'
+}
+
 /** The level of one piece of profile data. */
 export function dataLevel(profile: WikiProfile, findings: TitleFinding[]): DataLevel {
   if (profile.verifiedAt || profile.bioSource === 'human') return 2
@@ -42,7 +62,7 @@ export function dataLabels(profile: WikiProfile, findings: TitleFinding[]): Data
     labels.push({
       level: profile.bioSource === 'human' ? 2 : 1,
       what: 'Bio',
-      from: profile.bioSource === 'human' ? 'written by a person' : 'written by the local model from your documents',
+      from: profile.bioSource === 'human' ? 'written by a person' : bioFromModel(profile),
     })
   }
   for (const finding of [...findings].sort((a, b) => b.level - a.level)) {

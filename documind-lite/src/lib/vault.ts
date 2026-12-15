@@ -200,6 +200,8 @@ export interface WikiRevision {
   title?: string
   verifiedAt?: string
   bioSource?: 'ai' | 'human'
+  /** The model that wrote the bio in this saved state, when one was recorded. */
+  bioModel?: string
 }
 
 export async function saveRevision(revision: WikiRevision): Promise<void> {
