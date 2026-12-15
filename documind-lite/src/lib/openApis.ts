@@ -36,6 +36,9 @@ export const OPEN_APIS: OpenApi[] = [
   { name: 'Semantic Scholar', what: 'Papers with abstracts and citation counts', url: 'https://api.semanticscholar.org/graph/v1/paper/search/bulk', access: 'browser', status: 200, licence: 'ODC-BY (metadata)', inSearch: true },
   { name: 'PubMed (NCBI)', what: 'Biomedical and life-science literature', url: 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi', access: 'browser', status: 200, licence: 'Public domain (US gov)', inSearch: true },
   { name: 'GLEIF', what: 'Company legal-entity records and the global LEI index', url: 'https://api.gleif.org/api/v1/lei-records', access: 'browser', status: 200, licence: 'CC0', inSearch: true },
+  { name: 'Zenodo', what: 'Research datasets and the files stored with a record', url: 'https://zenodo.org/api/records', access: 'browser', status: 200, licence: 'Open, per-record licences', inSearch: true },
+  { name: 'DOAJ', what: 'Open-access journal articles and their full-text links', url: 'https://doaj.org/api/search/articles/', access: 'browser', status: 200, licence: 'Open access', inSearch: true },
+  { name: 'Europe PMC', what: 'Life-science papers, with a flag when a PDF exists', url: 'https://www.ebi.ac.uk/europepmc/webservices/rest/search', access: 'browser', status: 200, licence: 'Open, per-article licences', inSearch: true },
 
   // Verified usable, useful as data rather than as text search.
   { name: 'DBpedia', what: 'Structured facts extracted from Wikipedia', url: 'https://dbpedia.org/data/', access: 'browser', status: 200, licence: 'CC BY-SA' },

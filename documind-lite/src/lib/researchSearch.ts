@@ -26,6 +26,9 @@ export type SearchSourceName =
   | 'gleif'
   | 'secEdgar'
   | 'arxiv'
+  | 'zenodo'
+  | 'doaj'
+  | 'europepmc'
 
 export const SEARCH_SOURCES: { name: SearchSourceName; label: string; describe: string; twoStep?: boolean }[] = [
   { name: 'wikipedia', label: 'Wikipedia', describe: 'encyclopedia articles' },
@@ -38,6 +41,9 @@ export const SEARCH_SOURCES: { name: SearchSourceName; label: string; describe: 
   { name: 'gleif', label: 'GLEIF', describe: 'company legal-entity records, the LEI index' },
   { name: 'secEdgar', label: 'SEC EDGAR', describe: 'US company filings, full-text — read through the app server' },
   { name: 'arxiv', label: 'arXiv', describe: 'preprints in physics, maths and computing — through the app server' },
+  { name: 'zenodo', label: 'Zenodo', describe: 'research datasets and the files stored with them' },
+  { name: 'doaj', label: 'DOAJ', describe: 'open-access articles and their full-text links' },
+  { name: 'europepmc', label: 'Europe PMC', describe: 'life-science papers, including open-access copies' },
 ]
 
 const collapse = (value: string): string => value.replace(/\s+/g, ' ').trim()
@@ -45,11 +51,13 @@ const collapse = (value: string): string => value.replace(/\s+/g, ' ').trim()
 const stripTags = (value: string): string =>
   collapse(
     value
-      .replace(/<[^>]*>/g, '')
-      .replace(/&quot;/g, '"')
-      .replace(/&amp;/g, '&')
-      .replace(/&nbsp;/g, ' ')
-      .replace(/&#\d+;/g, ''),
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&amp;/gi, '&')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)))
+      .replace(/<[^>]*>/g, ''),
   )
 
 /** The address a search for this source goes to. Pure, so the URLs can be asserted in tests. */
@@ -87,6 +95,15 @@ export function buildSearchUrl(source: SearchSourceName, query: string): string 
   if (source === 'arxiv') {
     const upstream = `https://export.arxiv.org/api/query?search_query=all:${q}&max_results=10&sortBy=relevance`
     return `/api/fetch?url=${encodeURIComponent(upstream)}`
+  }
+  if (source === 'zenodo') {
+    return `https://zenodo.org/api/records?q=${q}&size=10`
+  }
+  if (source === 'doaj') {
+    return `https://doaj.org/api/search/articles/${q}?pageSize=10`
+  }
+  if (source === 'europepmc') {
+    return `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${q}&format=json&pageSize=10`
   }
   return `https://api.crossref.org/works?query=${q}&rows=10`
 }
@@ -441,6 +458,164 @@ export function parseArxivSearch(xml: string): SearchHit[] {
       }
     })
     .filter((hit) => hit.title && hit.url)
+}
+
+/** Zenodo: a dataset, and the files stored with it. The file link is the address when one exists. */
+export function parseZenodoSearch(data: unknown): SearchHit[] {
+  const rows = (data as { hits?: { hits?: unknown[] } })?.hits?.hits
+  if (!Array.isArray(rows)) return []
+  const hits: SearchHit[] = []
+  for (const raw of rows) {
+    const record = raw as {
+      metadata?: {
+        title?: string
+        description?: string
+        publication_date?: string
+        creators?: { name?: string }[]
+      }
+      links?: { self_html?: string; doi?: string }
+      doi_url?: string
+      files?: { key?: string; size?: number; links?: { self?: string } }[]
+    }
+    const title = collapse(record.metadata?.title ?? '')
+    if (!title) continue
+    const page = record.links?.self_html || record.doi_url || record.links?.doi || ''
+    const creators = (record.metadata?.creators ?? []).map((creator) => creator.name ?? '').filter(Boolean).slice(0, 3)
+    const files = (record.files ?? []).filter((file) => file.links?.self || file.key)
+    const description = stripTags(record.metadata?.description ?? '').slice(0, 400)
+    const fileNote = files
+      .slice(0, 4)
+      .map((file) => file.key || 'file')
+      .join(', ')
+    const meta = [creators.join(', '), fileNote ? `files: ${fileNote}` : '', page && files[0]?.links?.self ? page : '']
+      .filter(Boolean)
+      .join(' · ')
+    const primary = files[0]?.links?.self || page
+    if (!primary) continue
+    hits.push({
+      title,
+      snippet: description || meta,
+      url: primary,
+      source: 'zenodo',
+      date: record.metadata?.publication_date,
+      meta,
+    })
+    for (const file of files.slice(1, 3)) {
+      if (!file.links?.self) continue
+      hits.push({
+        title: `${title} — ${file.key || 'file'}`,
+        snippet: description || meta,
+        url: file.links.self,
+        source: 'zenodo',
+        date: record.metadata?.publication_date,
+        meta,
+      })
+    }
+  }
+  return hits
+}
+
+/** DOAJ: open-access articles. A full-text link is preferred over the DOI page. */
+export function parseDoajSearch(data: unknown): SearchHit[] {
+  const rows = (data as { results?: unknown[] })?.results
+  if (!Array.isArray(rows)) return []
+  const hits: SearchHit[] = []
+  for (const raw of rows) {
+      const article = (raw as { bibjson?: {
+        title?: string
+        abstract?: string
+        year?: string | number
+        author?: { name?: string }[]
+        link?: { url?: string; type?: string; content_type?: string }[]
+        identifier?: { id?: string; type?: string }[]
+        journal?: { title?: string }
+      } }).bibjson
+      if (!article) continue
+      const links = article.link ?? []
+      const full = links.find((link) => /fulltext|pdf/i.test(`${link.type ?? ''} ${link.content_type ?? ''}`) && link.url)
+      const doi = (article.identifier ?? []).find((id) => id.type === 'doi' && id.id)?.id
+      const url = full?.url || (doi ? `https://doi.org/${doi}` : links.find((link) => link.url)?.url || '')
+      const authors = (article.author ?? []).map((author) => author.name ?? '').filter(Boolean).slice(0, 3)
+      const meta = [authors.join(', '), article.journal?.title ?? '', doi ? `doi:${doi}` : ''].filter(Boolean).join(' · ')
+      const title = collapse(article.title ?? '')
+      if (!title || !url) continue
+      hits.push({
+        title,
+        snippet: stripTags(article.abstract ?? '').slice(0, 400) || meta,
+        url,
+        source: 'doaj',
+        date: article.year ? String(article.year) : undefined,
+        meta,
+      })
+  }
+  return hits
+}
+
+/** Europe PMC: life-science papers. The article page is the stable address. */
+export function parseEuropePmcSearch(data: unknown): SearchHit[] {
+  const rows = (data as { resultList?: { result?: unknown[] } })?.resultList?.result
+  if (!Array.isArray(rows)) return []
+  return rows
+    .map((raw) => {
+      const paper = raw as {
+        id?: string
+        source?: string
+        title?: string
+        authorString?: string
+        journalTitle?: string
+        pubYear?: string
+        doi?: string
+        isOpenAccess?: string
+        hasPDF?: string
+      }
+      const code = paper.source && paper.id ? `${paper.source}/${paper.id}` : ''
+      const url = code ? `https://europepmc.org/article/${code}` : paper.doi ? `https://doi.org/${paper.doi}` : ''
+      const meta = [
+        paper.authorString ?? '',
+        paper.journalTitle ?? '',
+        paper.pubYear ?? '',
+        paper.isOpenAccess === 'Y' ? 'open access' : '',
+        paper.hasPDF === 'Y' ? 'PDF' : '',
+        paper.doi ? `doi:${paper.doi}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      return {
+        title: stripTags(paper.title ?? ''),
+        snippet: meta,
+        url,
+        source: 'europepmc' as const,
+        date: paper.pubYear,
+        meta,
+      }
+    })
+    .filter((hit) => hit.title && hit.url)
+}
+
+/**
+ * A search box can itself be an address. An ftp:// query is a file to open. A mail address is shown
+ * so it can be copied; nothing is sent, because SMTP is not a way to search files.
+ */
+export function queryAddressHit(query: string): SearchHit | null {
+  const value = query.trim()
+  if (/^ftps?:\/\//i.test(value)) {
+    return {
+      title: value.replace(/^ftps?:\/\//i, ''),
+      snippet: 'FTP address from your search. Open it through this app; a browser cannot follow it.',
+      url: value,
+      source: 'ftp',
+    }
+  }
+  const mail = value.replace(/^mailto:/i, '')
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) {
+    return {
+      title: mail,
+      snippet: 'Mail address from your search. It can be copied. This app does not sign in to a mail server.',
+      url: `mailto:${mail}`,
+      source: 'mail',
+    }
+  }
+  return null
 }
 
 /** The identity of a hit, so the same paper from two sources is one row. */

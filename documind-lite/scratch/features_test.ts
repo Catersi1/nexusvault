@@ -65,6 +65,7 @@ for (const [needle, why] of [
   ['Parse queue by difficulty', 'difficulty-ordered parsing'],
   ['Suggested titles', 'level 0 title suggestions'],
   ['Multi-source search', 'research search'],
+  ['Files and addresses', 'files and mail or ftp addresses from a search'],
   ['FTP reading', 'the ftp route'],
   ['Feature inventory', 'this list itself'],
   ['AI provider', 'the shared provider list'],

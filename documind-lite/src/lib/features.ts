@@ -140,7 +140,8 @@ export const FEATURE_AREAS: FeatureArea[] = [
     summary: 'Deliberate, opt-in reach outside the vault for fresh sources.',
     features: [
       { name: 'Online opt-in', what: 'Nothing is requested until you ask; the tab says so plainly.', needsNetwork: 'opt-in' },
-      { name: 'Multi-source search', what: 'One query searches Wikipedia, OpenAlex, Crossref and the on-disk API catalog at once.', needsNetwork: 'opt-in' },
+      { name: 'Multi-source search', what: 'One query searches Wikipedia, OpenAlex, Crossref, Zenodo, DOAJ, Europe PMC and the API catalog at once.', needsNetwork: 'opt-in' },
+      { name: 'Files and addresses', what: 'A search also returns dataset files and any FTP or mail address found with the results. Mail addresses are copied; the app does not sign in to a mail server.', needsNetwork: 'opt-in' },
       { name: 'Merged, credited results', what: 'The same work found in several sources appears once, credited to each, freshest first.', needsNetwork: 'opt-in' },
       { name: 'In-app reader', what: 'Open a result inside the app and read the fetched text without leaving.', needsNetwork: 'opt-in' },
       { name: 'API catalog', what: 'Thousands of public APIs, with auth and CORS flags, so a source can be judged before use.', needsNetwork: 'opt-in' },

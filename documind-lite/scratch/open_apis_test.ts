@@ -11,6 +11,10 @@ import {
   parsePubMedIds,
   parsePubMedSummaries,
   parseSemanticScholarSearch,
+  parseZenodoSearch,
+  parseDoajSearch,
+  parseEuropePmcSearch,
+  queryAddressHit,
 } from '../src/lib/researchSearch.ts'
 import {
   OPEN_APIS,
@@ -203,6 +207,84 @@ check('arXiv: the published date is normalised', arxiv[0].date, '2019-12-11')
 checkTrue('arXiv: the authors are listed', /Cara Ng/.test(arxiv[0].meta ?? ''))
 check('arXiv: something that is not a feed gives nothing', parseArxivSearch('<html>nope</html>'), [])
 check('arXiv: an empty string gives nothing', parseArxivSearch(''), [])
+
+checkTrue('Zenodo is a search source', names.includes('zenodo'))
+checkTrue('DOAJ is a search source', names.includes('doaj'))
+checkTrue('Europe PMC is a search source', names.includes('europepmc'))
+checkTrue('Zenodo asks the records API', buildSearchUrl('zenodo', 'climate data').includes('zenodo.org/api/records') && buildSearchUrl('zenodo', 'climate data').includes('climate%20data'))
+checkTrue('DOAJ puts the query in the article search', buildSearchUrl('doaj', 'open access').includes('/search/articles/open%20access'))
+checkTrue('Europe PMC asks for JSON', buildSearchUrl('europepmc', 'aspirin').includes('europepmc/webservices/rest/search') && buildSearchUrl('europepmc', 'aspirin').includes('format=json'))
+check('Zenodo, DOAJ and Europe PMC are called from the tab', [isProxiedSource('zenodo'), isProxiedSource('doaj'), isProxiedSource('europepmc')], [false, false, false])
+
+const zenodo = parseZenodoSearch({
+  hits: {
+    hits: [
+      {
+        metadata: {
+          title: 'Climate sites',
+          description: '<p>Files and a mirror at ftp://ftp.example.org/climate/. Write to ada@example.org.</p>',
+          publication_date: '2024-05-01',
+          creators: [{ name: 'Ada Lovelace' }],
+        },
+        links: { self_html: 'https://zenodo.org/records/10' },
+        files: [
+          { key: 'sites.json', size: 12, links: { self: 'https://zenodo.org/api/records/10/files/sites.json/content' } },
+          { key: 'notes.csv', links: { self: 'https://zenodo.org/api/records/10/files/notes.csv/content' } },
+        ],
+      },
+      { metadata: {} },
+    ],
+  },
+})
+check('Zenodo: the record and its extra file are kept', zenodo.length, 2)
+check('Zenodo: the first address is the file', zenodo[0].url, 'https://zenodo.org/api/records/10/files/sites.json/content')
+check('Zenodo: the description keeps the ftp and mail address', /ftp:\/\/ftp\.example\.org\/climate\//.test(zenodo[0].snippet) && /ada@example.org/.test(zenodo[0].snippet), true)
+check('Zenodo: an empty payload gives nothing', parseZenodoSearch({}), [])
+
+const doaj = parseDoajSearch({
+  results: [
+    {
+      bibjson: {
+        title: 'Herring decline',
+        abstract: 'A paper.',
+        year: 2021,
+        author: [{ name: 'Daniel Boyce' }],
+        journal: { title: 'Ecology' },
+        identifier: [{ type: 'doi', id: '10.1002/ece3.8411' }],
+        link: [{ content_type: 'HTML', type: 'fulltext', url: 'https://doi.org/10.1002/ece3.8411' }],
+      },
+    },
+  ],
+})
+check('DOAJ: the full text is the address', doaj[0].url, 'https://doi.org/10.1002/ece3.8411')
+check('DOAJ: the year is the date', doaj[0].date, '2021')
+check('DOAJ: an empty payload gives nothing', parseDoajSearch({}), [])
+
+const epmc = parseEuropePmcSearch({
+  resultList: {
+    result: [
+      {
+        id: '123',
+        source: 'MED',
+        title: '&lt;b&gt;Aspirin and sleep&lt;/b&gt;',
+        authorString: 'Ng C',
+        journalTitle: 'Sleep',
+        pubYear: '2020',
+        doi: '10.1/aspirin',
+        isOpenAccess: 'Y',
+        hasPDF: 'Y',
+      },
+    ],
+  },
+})
+check('Europe PMC: the title is unescaped', epmc[0].title, 'Aspirin and sleep')
+check('Europe PMC: the address is the article page', epmc[0].url, 'https://europepmc.org/article/MED/123')
+checkTrue('Europe PMC: open access and PDF are named', /open access/.test(epmc[0].meta ?? '') && /PDF/.test(epmc[0].meta ?? ''))
+check('Europe PMC: an empty payload gives nothing', parseEuropePmcSearch({}), [])
+
+check('an ftp query is a file to open', queryAddressHit('ftp://ftp.gnu.org/gnu/')?.source, 'ftp')
+check('a mail query is copied, not contacted', queryAddressHit('ada@example.org')?.url, 'mailto:ada@example.org')
+check('a plain query is not an address', queryAddressHit('climate'), null)
 
 // ---------------------------------------------------------------------------
 // The registry of free and open APIs.

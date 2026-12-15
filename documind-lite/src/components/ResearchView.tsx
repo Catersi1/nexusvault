@@ -31,6 +31,10 @@ import {
   parseGleifSearch,
   parseEdgarSearch,
   parseArxivSearch,
+  parseZenodoSearch,
+  parseDoajSearch,
+  parseEuropePmcSearch,
+  queryAddressHit,
   SEARCH_SOURCES,
   type SearchHit,
 } from '../lib/researchSearch'
@@ -382,15 +386,15 @@ export function ResearchView({ project, setProject, onImportResearch }: Props) {
       SEARCH_SOURCES.map(async (source) => {
         // PubMed answers with ids only, so its summaries are a second call.
         if (source.name === 'pubmed') {
-          const res = await fetch(buildSearchUrl(source.name, needle))
+          const res = await fetch(buildSearchUrl(source.name, needle), { signal: AbortSignal.timeout(20_000) })
           if (!res.ok) throw new Error(`${source.label} returned ${res.status}`)
           const ids = parsePubMedIds(await res.json())
           if (ids.length === 0) return []
-          const summary = await fetch(buildPubMedSummaryUrl(ids.slice(0, 10)))
+          const summary = await fetch(buildPubMedSummaryUrl(ids.slice(0, 10)), { signal: AbortSignal.timeout(20_000) })
           if (!summary.ok) throw new Error(`${source.label} summaries returned ${summary.status}`)
           return parsePubMedSummaries(await summary.json(), ids.slice(0, 10))
         }
-        const res = await fetch(buildSearchUrl(source.name, needle))
+        const res = await fetch(buildSearchUrl(source.name, needle), { signal: AbortSignal.timeout(20_000) })
         if (!res.ok) throw new Error(`${source.label} returned ${res.status}`)
         // arXiv answers with Atom XML, not JSON.
         if (source.name === 'arxiv') return parseArxivSearch(await res.text())
@@ -402,11 +406,15 @@ export function ResearchView({ project, setProject, onImportResearch }: Props) {
         if (source.name === 'semanticscholar') return parseSemanticScholarSearch(data)
         if (source.name === 'gleif') return parseGleifSearch(data)
         if (source.name === 'secEdgar') return parseEdgarSearch(data, needle)
+        if (source.name === 'zenodo') return parseZenodoSearch(data)
+        if (source.name === 'doaj') return parseDoajSearch(data)
+        if (source.name === 'europepmc') return parseEuropePmcSearch(data)
         return parseCrossrefSearch(data)
       }),
     )
 
-    const hits: SearchHit[] = [...fromCatalog]
+    const direct = queryAddressHit(needle)
+    const hits: SearchHit[] = [...(direct ? [direct] : []), ...fromCatalog]
     const problems: string[] = []
     remote.forEach((result, index) => {
       if (result.status === 'fulfilled') hits.push(...result.value)
@@ -542,16 +550,17 @@ export function ResearchView({ project, setProject, onImportResearch }: Props) {
         </div>
 
         <div className="online-note">
-          <b>Online opt-in.</b> This tab searches the API catalog already on this machine plus Wikipedia, OpenAlex and
-          Crossref for public pages. Document text and vault data are not uploaded. FTP sources cannot be opened by a
-          browser at all, so they are read through the app’s own server when it is running.
+          <b>Online opt-in.</b> This tab searches open sources for pages, papers, datasets and files. Document text and
+          vault data are not uploaded. An ftp:// address is read through this app. A mail address is copied, not
+          contacted — this app does not sign in to a mail server.
         </div>
 
         <form className="search-form" onSubmit={(e) => void search(e)}>
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search every source: people, orgs, places, events, papers and APIs…"
+            aria-label="Research search"
+            placeholder="Search pages, papers, files, or paste an ftp:// or mail address…"
           />
           <button className="btn" disabled={loading}>
             {loading ? 'Searching…' : 'Search'}
@@ -624,6 +633,33 @@ export function ResearchView({ project, setProject, onImportResearch }: Props) {
               </span>
             </div>
             {sourceErrors.length > 0 && <p className="muted tiny">{sourceErrors.join(' · ')}</p>}
+            {(() => {
+              const addresses = findNonWebLinks(
+                visibleResults.map((result) => [result.title, result.snippet, result.meta, result.url].filter(Boolean).join('\n')).join('\n'),
+              ).filter((link) => link.kind === 'ftp' || link.kind === 'mail')
+              if (addresses.length === 0) return null
+              return (
+                <div className="research-discovered">
+                  <b>FTP and mail addresses in these results ({nonWebSummary(addresses)})</b>
+                  {addresses.slice(0, 20).map((link) => (
+                    <div key={link.url} className="research-discovered-row">
+                      <span className="muted tiny break">{link.url}</span>
+                      {link.kind === 'ftp' && (
+                        <button className="btn tiny" type="button" onClick={() => void openFtp(link.url)}>
+                          Open FTP
+                        </button>
+                      )}
+                      <button className="btn tiny ghost" type="button" onClick={() => void copyText(link.url)}>
+                        Copy address
+                      </button>
+                    </div>
+                  ))}
+                  <p className="muted tiny">
+                    FTP is read through this app. Mail addresses are copied. This app does not sign in to a mail server.
+                  </p>
+                </div>
+              )
+            })()}
             <ul className="research-results">
               {visibleResults.map((result) => (
                 <li key={result.url} className={readerResult?.url === result.url ? 'active' : ''}>

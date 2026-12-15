@@ -11,6 +11,14 @@ export interface ChangeEntry {
 export const CHANGELOG: ChangeEntry[] = [
   {
     date: '2026-12-15',
+    title: 'Research can find files, FTP addresses and mail addresses',
+    items: [
+      'A search also asks Zenodo for dataset files, DOAJ for open-access articles, and Europe PMC for life-science papers.',
+      'FTP addresses in the results can be opened through the app. Mail addresses can be copied. The app does not sign in to a mail server.',
+    ],
+  },
+  {
+    date: '2026-12-15',
     title: 'The connections pyramid is yours to rearrange',
     items: [
       'Drag a name onto another rung, or move it up and down. You can copy the document ranking or start an empty pyramid.',

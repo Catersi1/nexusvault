@@ -39,6 +39,7 @@ checkTrue('ftp explains the browser limit', /not opened by browsers/.test(scheme
 checkTrue('the ftp note offers the local helper', /local helper/.test(schemeNote('ftp://x/')))
 checkTrue('file explains itself', /cannot be opened from a web page/.test(schemeNote('file:///x')))
 check('web needs no warning', schemeNote('https://example.com'), '')
+checkTrue('mail says it is copied and not contacted', /does not sign in to a mail server/.test(schemeNote('mailto:a@b.c')))
 
 // 3. Discovery in fetched text: real archives are reported, web links are not.
 const page = `Mirrors live at ftp://ftp.ncbi.nlm.nih.gov/genomes/ and backup at ftps://ftp.funet.fi/pub/.
@@ -52,6 +53,12 @@ checkTrue('a trailing paren is not part of the address', links.some((l) => l.url
 checkTrue('no address keeps a trailing full stop', links.every((l) => !/[.,;:!?]$/.test(l.url)))
 check('an empty page discovers nothing', findNonWebLinks(''), [])
 check('plain prose discovers nothing', findNonWebLinks('nothing to see here'), [])
+const withMail = findNonWebLinks('Data is at ftp://ftp.gnu.org/gnu/ and questions go to mailto:archive@example.org or ada@example.org.')
+check('a mailto and a bare mail address are both found', withMail.filter((link) => link.kind === 'mail').map((link) => link.url).sort(), [
+  'mailto:ada@example.org',
+  'mailto:archive@example.org',
+])
+check('the ftp address beside a mail address is still found', withMail.filter((link) => link.kind === 'ftp').length, 1)
 
 // 4. The opening route and the label.
 check('the helper is given the encoded address', ftpProxyUrl('ftp://ftp.gnu.org/gnu/'), '/api/ftp?url=ftp%3A%2F%2Fftp.gnu.org%2Fgnu%2F')
